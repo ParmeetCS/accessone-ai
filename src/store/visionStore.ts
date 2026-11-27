@@ -39,7 +39,11 @@ interface VisionState {
   isSpeaking: boolean;
   isPaused: boolean;
   activeResult: DetectionResult | null;
-  analyzeImageBase64: (base64: string, imageUri?: string) => Promise<void>;  readAloud: (overrideText?: string) => Promise<void>;
+  analyzeImageBase64: (base64: string, imageUri?: string) => Promise<void>;
+  /** Toggle used by the Read Aloud button (stops if already speaking). */
+  readAloud: (overrideText?: string) => Promise<void>;
+  /** Always (re)starts speech with the main content only; resolves when speech has finished. */
+  speakResult: (text?: string) => Promise<void>;
   pauseSpeaking: () => Promise<void>;
   resumeSpeaking: () => Promise<void>;
   stopSpeaking: () => Promise<void>;
@@ -130,9 +134,7 @@ export const useVisionStore = create<VisionState>((set, get) => ({
           try {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           } catch {}
-          setTimeout(() => {
-            get().readAloud();
-          }, 400);
+          get().speakResult();
 
           const user = useUserStore.getState().user;
           if (user?.id) {
@@ -177,24 +179,35 @@ export const useVisionStore = create<VisionState>((set, get) => ({
         limitations: res.limitations,
       };
 
+      const previousText = get().activeResult?.labelText;
       set({
         isScanning: false,
         activeResult: newResult,
         scanError: null,
       });
 
-      try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {}
-
-      // Auto-read aloud for all modes — essential for visually impaired users
-      setTimeout(() => {
-        get().readAloud();
-      }, 400);
+      if (res.success === false) {
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        } catch {}
+        // Short spoken notice; the full technical message stays on screen.
+        get().speakResult(
+          res.title?.toLowerCase().includes('timed out')
+            ? 'That took too long. Please try again.'
+            : 'Vision service is not reachable right now.',
+        );
+      } else {
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch {}
+        // Auto-read the main content right away (no titles/labels spoken).
+        // In Live mode, don't repeat a description that hasn't changed.
+        if (!(get().isLive && previousText && previousText === newResult.labelText)) get().speakResult();
+      }
 
       // Store only useful metadata in vision_scans — never raw images
       const user = useUserStore.getState().user;
-      if (user?.id) {
+      if (user?.id && res.success) {
         let safeExtractedText = res.result_text;
         if (currentMode === 'ocr') {
           safeExtractedText = `[OCR Analysis: ${res.title} — ${res.result_text.split(/\s+/).length} words detected]`;
@@ -219,37 +232,44 @@ export const useVisionStore = create<VisionState>((set, get) => ({
   },
 
   readAloud: async (overrideText) => {
-    const { activeResult, isSpeaking } = get();
-    if (isSpeaking) {
+    if (get().isSpeaking) {
       await get().stopSpeaking();
       return;
     }
+    await get().speakResult(overrideText);
+  },
 
-    const textToRead =
-      overrideText ||
-      (activeResult
-        ? `${activeResult.title}. ${activeResult.labelText}. ${
-            activeResult.warningText ? 'Patient safety advisory: ' + activeResult.warningText : ''
-          }`
-        : 'No text or scene description available to read.');
+  speakResult: async (overrideText) => {
+    const { activeResult } = get();
+    // Speak the main content only: never titles like "AI Scene Description".
+    const raw = overrideText ?? activeResult?.labelText ?? '';
+    const textToRead = raw.replace(/\s*\n+\s*/g, '. ').replace(/\.{2,}/g, '.').trim();
+    if (!textToRead) return;
 
     const userSpeechRate = useUserStore.getState().speechRate || 1.0;
     const userLanguage = useUserStore.getState().language || 'en-US';
-
     try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      set({ isSpeaking: true, isPaused: false });
-      Speech.speak(textToRead, {
-        rate: userSpeechRate,
-        pitch: 1.0,
-        language: userLanguage,
-        onDone: () => set({ isSpeaking: false, isPaused: false }),
-        onStopped: () => set({ isSpeaking: false, isPaused: false }),
-        onError: () => set({ isSpeaking: false, isPaused: false }),
-      });
-    } catch {
-      set({ isSpeaking: false, isPaused: false });
-    }
+      await Speech.stop();
+    } catch {}
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        set({ isSpeaking: false, isPaused: false });
+        resolve();
+      };
+      try {
+        set({ isSpeaking: true, isPaused: false });
+        Speech.speak(textToRead, {
+          rate: userSpeechRate,
+          pitch: 1.0,
+          language: userLanguage,
+          onDone: finish,
+          onStopped: finish,
+          onError: finish,
+        });
+      } catch {
+        finish();
+      }
+    });
   },
 
   pauseSpeaking: async () => {
@@ -287,9 +307,6 @@ export const useVisionStore = create<VisionState>((set, get) => ({
   },
 
   replaySpeaking: async () => {
-    await get().stopSpeaking();
-    setTimeout(() => {
-      get().readAloud();
-    }, 200);
+    await get().speakResult();
   },
 }));

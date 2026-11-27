@@ -34,6 +34,7 @@ import {
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
+import { featuresFor, disabilityLabels } from '../constants/disabilities';
 import { WaveformBar } from '../components/WaveformBar';
 
 export const HomeScreen: React.FC = () => {
@@ -42,7 +43,8 @@ export const HomeScreen: React.FC = () => {
 
   const displayName = useUserStore((s) => s.displayName);
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
-  const openAuthModal = useUserStore((s) => s.openAuthModal);
+  const disabilities = useUserStore((s) => s.profile?.disabilities);
+  const features = React.useMemo(() => featuresFor(disabilities), [disabilities]);
   const careRingOnline = useUserStore((s) => s.careRingOnline);
   const sensoryProfile = useUserStore((s) => s.sensoryProfile);
   const speechRate = useUserStore((s) => s.speechRate);
@@ -123,7 +125,7 @@ export const HomeScreen: React.FC = () => {
         ]}
         accessible={true}
         accessibilityRole="summary"
-        accessibilityLabel={`Clinically Certified AI v4.2. ${isSensorReady ? 'All systems active. Mic and camera ready.' : 'Permissions check needed.'}`}
+        accessibilityLabel={`AccessOne AI assistant status. ${isSensorReady ? 'All systems active. Mic and camera ready.' : 'Permissions check needed.'}`}
       >
         <View style={styles.telemetryLeft}>
           <View style={styles.pulseContainer}>
@@ -142,7 +144,7 @@ export const HomeScreen: React.FC = () => {
           </View>
           <View style={styles.telemetryTextContainer}>
             <Text style={[styles.telemetryTitle, { color: colors.primary, fontSize: scaleFont(11) }]}>
-              CLINICALLY CERTIFIED AI v4.2
+              ACCESSONE AI · ASSISTIVE TOOL
             </Text>
             <Text style={[styles.telemetrySub, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
               {isSensorReady
@@ -164,24 +166,29 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.greetingRow}>
           <TouchableOpacity
             style={{ flex: 1 }}
-            onPress={() => (isAuthenticated ? navigation.navigate('Settings') : openAuthModal())}
+            onPress={() => navigation.navigate('Settings')}
             accessibilityLabel={`Welcome back, ${displayName.split(' ')[0]}. Tap to view or calibrate profile`}
             accessibilityRole="button"
           >
             <Text style={[styles.portalTag, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-              {isAuthenticated ? 'Clinical Profile Verified' : 'Guest Offline Mode'}
+              {'Signed in'}
             </Text>
             <Text style={[styles.greetingHeading, { color: colors.text, fontSize: scaleFont(22) }]}>
               Welcome back, {displayName ? displayName.split(' ')[0] : 'Patient'}
             </Text>
+            {!!disabilities?.length && (
+              <Text style={{ color: colors.textMuted, fontSize: scaleFont(12), marginTop: 4 }} numberOfLines={2}>
+                Set up for: {disabilityLabels(disabilities)}
+              </Text>
+            )}
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.avatarCircle, { backgroundColor: colors.primaryContainer }]}
-            onPress={() => (isAuthenticated ? navigation.navigate('Settings') : openAuthModal())}
+            onPress={() => navigation.navigate('Settings')}
             accessibilityLabel="Profile avatar. Tap to open Settings or Authenticate"
             accessibilityRole="button"
           >
-            <Text style={[styles.avatarText, { color: colors.primary }]}>{getInitials(displayName)}</Text>
+            <Text style={[styles.avatarText, { color: colors.onPrimary }]}>{getInitials(displayName)}</Text>
           </TouchableOpacity>
         </View>
 
@@ -238,7 +245,7 @@ export const HomeScreen: React.FC = () => {
             ]}
             onPress={toggleHighContrast}
             accessibilityLabel={`High contrast mode toggle. Currently ${isHighContrast ? 'on' : 'off'}`}
-            accessibilityHint="Toggles between high-contrast black and clinical light themes"
+            accessibilityHint="Toggles between high-contrast black and light themes"
             accessibilityRole="switch"
             accessibilityState={{ checked: isHighContrast }}
           >
@@ -298,9 +305,10 @@ export const HomeScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* 4. Four Large Module Launch Cards */}
+      {/* 4. Module cards — only those relevant to the user's disabilities */}
       <View style={styles.cardsStack}>
         {/* Module 1: Vision Assist */}
+        {features.has('vision') && (
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.cardHeader}>
             <View style={styles.cardHeaderLeft}>
@@ -358,8 +366,10 @@ export const HomeScreen: React.FC = () => {
             <ArrowRight size={16} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
+        )}
 
         {/* Module 2: Hearing Assist */}
+        {features.has('hearing') && (
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.cardHeader}>
             <View style={styles.cardHeaderLeft}>
@@ -418,8 +428,10 @@ export const HomeScreen: React.FC = () => {
             <ArrowRight size={16} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
+        )}
 
         {/* Module 3: Bridge Comm */}
+        {features.has('bridge') && (
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.cardHeader}>
             <View style={styles.cardHeaderLeft}>
@@ -467,6 +479,7 @@ export const HomeScreen: React.FC = () => {
             <ArrowRight size={16} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
+        )}
 
         {/* Module 4: Safety Assist */}
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -520,7 +533,7 @@ export const HomeScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* 5. Active Clinical Profile Summary (Real State) */}
+      {/* 5. Active profile summary (real state) */}
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.cardHeader}>
           <View style={styles.cardHeaderLeft}>
@@ -530,7 +543,7 @@ export const HomeScreen: React.FC = () => {
                 Active Profile
               </Text>
               <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                Prescribed Adaptation Matrix
+                Your accessibility settings
               </Text>
             </View>
           </View>
@@ -549,10 +562,7 @@ export const HomeScreen: React.FC = () => {
 
         <View style={[styles.tierCapsule, { backgroundColor: colors.surfaceContainer }]}>
           <Text style={[styles.tierTitle, { color: colors.primary, fontSize: scaleFont(13) }]}>
-            {sensoryProfile.toUpperCase()} FOCUS
-          </Text>
-          <Text style={[styles.tierBadge, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-            Tier AAA
+            {disabilityLabels(disabilities) || 'No disability selected'}
           </Text>
         </View>
 
@@ -762,7 +772,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
   },
   telemetryLeft: {
@@ -841,7 +851,7 @@ const styles = StyleSheet.create({
   fontStepperGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -860,7 +870,7 @@ const styles = StyleSheet.create({
     gap: 6,
     height: 38,
     paddingHorizontal: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   contrastBtnText: {
@@ -871,7 +881,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
   },
   careRingLeft: {
@@ -883,7 +893,7 @@ const styles = StyleSheet.create({
   careRingIconBox: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -899,7 +909,7 @@ const styles = StyleSheet.create({
   sosHubBtn: {
     paddingHorizontal: 12,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -923,7 +933,7 @@ const styles = StyleSheet.create({
   moduleIconBox: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -939,7 +949,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 16,
   },
   readyDot: {
     width: 6,
@@ -951,7 +961,7 @@ const styles = StyleSheet.create({
   },
   previewPlaceholder: {
     height: 64,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     justifyContent: 'center',
@@ -977,13 +987,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     height: 48,
-    borderRadius: 12,
+    borderRadius: 16,
   },
   launchBtnText: {
     fontWeight: '700',
   },
   spectrumContainer: {
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 10,
     gap: 8,
@@ -999,7 +1009,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   dialogueSnippet: {
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 12,
   },
@@ -1038,7 +1048,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   tierTitle: {
     fontWeight: '700',
@@ -1054,7 +1064,7 @@ const styles = StyleSheet.create({
   telemetryItem: {
     flex: 1,
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 2,
   },
@@ -1086,7 +1096,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   deviceRowLeft: {
@@ -1111,7 +1121,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
   activityIconBox: {
@@ -1146,7 +1156,7 @@ const styles = StyleSheet.create({
   },
   emptyStateContainer: {
     padding: 20,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     gap: 6,

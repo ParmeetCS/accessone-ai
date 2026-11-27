@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   LayoutGrid,
@@ -9,7 +9,6 @@ import {
   ShieldAlert,
   Settings,
 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HomeScreen } from '../screens/HomeScreen';
 import { VisionScreen } from '../screens/VisionScreen';
@@ -19,7 +18,10 @@ import { SafetyScreen } from '../screens/SafetyScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 
 import { PersistentHeader } from '../components/PersistentHeader';
+import { FloatingTabBar } from './FloatingTabBar';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useUserStore } from '../store/userStore';
+import { featuresFor } from '../constants/disabilities';
 
 export type RootTabParamList = {
   Dashboard: undefined;
@@ -33,48 +35,29 @@ export type RootTabParamList = {
 const Tab = createBottomTabNavigator<RootTabParamList>();
 
 export const RootNavigator: React.FC = () => {
-  const { colors, scaleFont } = useAppTheme();
-  const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
+  // Only the features relevant to the user's disabilities get a tab.
+  const disabilities = useUserStore((s) => s.profile?.disabilities);
+  const features = React.useMemo(() => featuresFor(disabilities), [disabilities]);
 
   return (
     <View style={[styles.rootContainer, { backgroundColor: colors.background }]}>
       {/* Top Persistent Header across all screens */}
       <PersistentHeader />
 
-      {/* 6-Tab Bottom Navigation Bar */}
+      {/* 6-Tab floating pill navigation */}
       <Tab.Navigator
+        tabBar={(props) => <FloatingTabBar {...props} />}
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.primary,
-          tabBarInactiveTintColor: colors.secondary,
-          tabBarStyle: {
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
-            borderTopWidth: StyleSheet.hairlineWidth,
-            height: Platform.OS === 'ios' ? 84 : 68 + insets.bottom,
-            paddingBottom: Math.max(insets.bottom, 8),
-            paddingTop: 8,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: -2 },
-            shadowOpacity: 0.04,
-            shadowRadius: 6,
-            elevation: 8,
-          },
-          tabBarLabelStyle: {
-            fontSize: scaleFont(10),
-            fontWeight: '600',
-            marginTop: 2,
-          },
-          tabBarItemStyle: {
-            minHeight: 48,
-          },
+          sceneStyle: { backgroundColor: colors.background },
         }}
       >
         <Tab.Screen
           name="Dashboard"
           component={HomeScreen}
           options={{
-            tabBarLabel: 'Dashboard',
+            tabBarLabel: 'Home',
             tabBarAccessibilityLabel: 'Dashboard tab, navigate to main home screen',
             tabBarIcon: ({ color, focused }) => (
               <LayoutGrid size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
@@ -82,41 +65,47 @@ export const RootNavigator: React.FC = () => {
           }}
         />
 
-        <Tab.Screen
-          name="Vision"
-          component={VisionScreen}
-          options={{
-            tabBarLabel: 'Vision',
-            tabBarAccessibilityLabel: 'Vision Assist tab, navigate to optical OCR and camera',
-            tabBarIcon: ({ color, focused }) => (
-              <Eye size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
-            ),
-          }}
-        />
+        {features.has('vision') && (
+          <Tab.Screen
+            name="Vision"
+            component={VisionScreen}
+            options={{
+              tabBarLabel: 'Vision',
+              tabBarAccessibilityLabel: 'Vision Assist tab, navigate to optical OCR and camera',
+              tabBarIcon: ({ color, focused }) => (
+                <Eye size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+              ),
+            }}
+          />
+        )}
 
-        <Tab.Screen
-          name="Hearing"
-          component={HearingScreen}
-          options={{
-            tabBarLabel: 'Hearing',
-            tabBarAccessibilityLabel: 'Hearing Assist tab, navigate to live audio transcription and sound radar',
-            tabBarIcon: ({ color, focused }) => (
-              <Ear size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
-            ),
-          }}
-        />
+        {features.has('hearing') && (
+          <Tab.Screen
+            name="Hearing"
+            component={HearingScreen}
+            options={{
+              tabBarLabel: 'Hearing',
+              tabBarAccessibilityLabel: 'Hearing Assist tab, navigate to live audio transcription and sound radar',
+              tabBarIcon: ({ color, focused }) => (
+                <Ear size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+              ),
+            }}
+          />
+        )}
 
-        <Tab.Screen
-          name="Bridge"
-          component={BridgeScreen}
-          options={{
-            tabBarLabel: 'Bridge',
-            tabBarAccessibilityLabel: 'Bridge Communication tab, navigate to dual channel conversation and ASL',
-            tabBarIcon: ({ color, focused }) => (
-              <MessageSquare size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
-            ),
-          }}
-        />
+        {features.has('bridge') && (
+          <Tab.Screen
+            name="Bridge"
+            component={BridgeScreen}
+            options={{
+              tabBarLabel: 'Bridge',
+              tabBarAccessibilityLabel: 'Bridge Communication tab, navigate to dual channel conversation and ASL',
+              tabBarIcon: ({ color, focused }) => (
+                <MessageSquare size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+              ),
+            }}
+          />
+        )}
 
         <Tab.Screen
           name="Safety"

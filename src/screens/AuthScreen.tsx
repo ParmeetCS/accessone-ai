@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
@@ -33,7 +34,8 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
   const { colors, scaleFont } = useAppTheme();
-  const { signIn, signUp, resetPassword, isAuthLoading, closeAuthModal } = useUserStore();
+  const { signIn, signUp, resetPassword, isAuthLoading } = useUserStore();
+  const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<AuthMode>('signin');
   const [displayName, setDisplayName] = useState('');
@@ -45,13 +47,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const handleDismiss = () => {
-    if (onClose) {
-      onClose();
-    } else {
-      closeAuthModal();
-    }
-  };
+  // After sign-in the app gate (App.tsx) moves on automatically; onClose is optional.
+  const handleDismiss = () => onClose?.();
 
   const validate = (): boolean => {
     setErrorMessage(null);
@@ -85,7 +82,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
 
     if (mode === 'signup') {
       if (!displayName.trim()) {
-        setErrorMessage('Please enter your full name or clinical title.');
+        setErrorMessage('Please enter your full name.');
         return false;
       }
       if (password !== confirmPassword) {
@@ -135,33 +132,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: Math.max(insets.top, 16) + 24 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Dismiss Button */}
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            style={[styles.closeBtn, { backgroundColor: colors.surfaceContainerLow }]}
-            onPress={handleDismiss}
-            accessibilityLabel="Close authentication and continue as guest"
-            accessibilityRole="button"
-          >
-            <X size={20} color={colors.text} />
-          </TouchableOpacity>
-        </View>
-
         {/* Brand Banner */}
         <View style={styles.brandContainer}>
           <View style={[styles.logoBadge, { backgroundColor: colors.primaryContainer }]}>
-            <ShieldCheck size={32} color={colors.primary} />
+            <ShieldCheck size={32} color={colors.onPrimary} />
           </View>
           <Text style={[styles.brandTitle, { color: colors.text, fontSize: scaleFont(22) }]}>
-            AccessOne Clinical AI
+            AccessOne AI
           </Text>
           <Text style={[styles.brandSubtitle, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-            {mode === 'signin' && 'Sign in to sync your accessibility preferences & emergency contacts.'}
-            {mode === 'signup' && 'Create your verified patient or clinician accessibility profile.'}
+            {mode === 'signin' && 'Sign in to continue. An account keeps your accessibility profile, guardian and emergency contacts safe.'}
+            {mode === 'signup' && 'Create your account. Next you will set up your disability profile, guardian details and consent.'}
             {mode === 'forgot' && 'Enter your email to receive a secure password reset link.'}
           </Text>
         </View>
@@ -409,7 +394,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
               mode === 'signin'
                 ? 'Sign in to AccessOne'
                 : mode === 'signup'
-                ? 'Create new clinical account'
+                ? 'Create a new account'
                 : 'Send password reset instructions'
             }
             accessibilityRole="button"
@@ -425,7 +410,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
                   ]}
                 >
                   {mode === 'signin' && 'Sign In to AccessOne'}
-                  {mode === 'signup' && 'Create Clinical Account'}
+                  {mode === 'signup' && 'Create Account'}
                   {mode === 'forgot' && 'Send Reset Instructions'}
                 </Text>
                 <ArrowRight size={18} color={colors.onPrimary} />
@@ -433,17 +418,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
             )}
           </TouchableOpacity>
 
-          {/* Guest / Bypass Button */}
-          <TouchableOpacity
-            style={styles.guestBtn}
-            onPress={handleDismiss}
-            accessibilityLabel="Continue in offline guest mode"
-            accessibilityRole="button"
-          >
-            <Text style={[styles.guestBtnText, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-              Continue in Offline Guest Mode
-            </Text>
-          </TouchableOpacity>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -495,7 +469,7 @@ const styles = StyleSheet.create({
   },
   tabSelector: {
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 4,
     borderWidth: 1,
     marginBottom: 16,
@@ -515,7 +489,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     gap: 10,
     marginBottom: 16,
@@ -538,7 +512,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 16,
     paddingHorizontal: 12,
     minHeight: 52,
   },
@@ -555,7 +529,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   submitBtn: {
-    borderRadius: 14,
+    borderRadius: 18,
     minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',

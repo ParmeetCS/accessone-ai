@@ -23,7 +23,8 @@ import scipy.io.wavfile as wavfile
 import speech_recognition as sr
 import imageio_ffmpeg
 
-from backend.app.echosign import isl_engine, motion_library, gesture_recognizer
+from backend.app.signkit.recognizer import recognizer as signkit_recognizer
+from backend.app.signkit import translator as signkit_translator
 
 # Automatically load .env file from project root or backend folder
 def _load_env_file():
@@ -137,45 +138,13 @@ class HearingTranscribeResponse(BaseModel):
     session_id: Optional[str] = None
     language: str
 
-# EchoSign Bridge Schemas
-class SpeechToSignRequest(BaseModel):
-    text: Optional[str] = Field(None, description="Recognized speech text (or omit if providing raw audio)")
-    audio: Optional[str] = Field(None, description="Base64 encoded audio payload")
-    audio_format: Optional[str] = Field("m4a", description="Audio format")
-    language: Optional[str] = Field("english", description="Input language: english, hindi, tamil, en-US")
-    session_id: Optional[str] = Field(None, description="Bridge session ID")
-
-class TextToSignRequest(BaseModel):
-    text: str = Field(..., description="Text input for sign language translation")
-    language: Optional[str] = Field("english", description="Input language: english, hindi, tamil, en-US")
-    session_id: Optional[str] = Field(None, description="Bridge session ID")
-
-class SpeechToSignResponse(BaseModel):
-    success: bool = True
-    gloss_sequence: List[str]
-    original_text: str
-    language: str
-    animation_data: List[Dict[str, Any]]
-    available_vocabulary: List[str]
-    missing_vocabulary: List[str]
-    session_id: Optional[str] = None
-    status: str
+# Sign Kit Bridge Schemas (yap-render port)
+class TranslateIslRequest(BaseModel):
+    text: str = Field(..., description="English or Hindi text to translate into ISL gloss")
 
 class SignToTextRequest(BaseModel):
-    video_frame: Optional[str] = Field(None, description="Base64 encoded camera frame")
-    landmarks: Optional[List[List[float]]] = Field(None, description="Sequence of 198-keypoint landmark arrays")
-    language: Optional[str] = Field("english", description="Target translation language")
-    session_id: Optional[str] = Field(None, description="Bridge session ID")
-
-class SignToTextResponse(BaseModel):
-    success: bool
-    status: str
-    predicted_text: Optional[str] = None
-    confidence: Optional[float] = None
-    gesture_sequence: List[str] = []
-    landmarks: Optional[List[float]] = None
-    model_status: Dict[str, Any]
-    message: Optional[str] = None
+    image: str = Field(..., description="Base64 encoded camera frame (JPEG/PNG, data URL allowed)")
+    mode: Optional[Literal["auto", "letters", "numbers"]] = Field("auto", description="Which signs to consider")
 
 # Helper: Decode and validate image
 def decode_and_validate_image(b64_str: str) -> tuple[Image.Image, np.ndarray, int]:
@@ -196,7 +165,10 @@ def decode_and_validate_image(b64_str: str) -> tuple[Image.Image, np.ndarray, in
         raise HTTPException(status_code=400, detail="Image payload too small or corrupted")
 
     try:
-        pil_img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        from PIL import ImageOps
+        pil_img = Image.open(io.BytesIO(raw_bytes))
+        # Respect the camera's EXIF orientation (skipProcessing photos and gallery uploads).
+        pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Unrecognized or corrupted image format: {e}")
 
@@ -497,178 +469,130 @@ def _get_gemini_candidates() -> Optional[tuple]:
         return None
 
 
-def _describe_with_gemini(pil_img: Image.Image, lux: int) -> Dict[str, Any]:
+def _gemini_generate(parts: list, max_tokens: int, timeout: float, temperature: float = 0.0) -> Optional[tuple]:
     """
-    Use Gemini multimodal to generate an accessibility-focused scene
-    description — objects, positions, colors, text, relative distances,
-    lighting conditions. Suitable for visually impaired users.
-    """
-    config = _get_gemini_candidates()
-    if config is None:
-        return {}  # signal caller to use fallback
-    api_key, model_candidates = config
-
-    # Keep image small for Gemini (reduces token cost and latency)
-    img = pil_img.copy()
-    if max(img.size) > 1024:
-        img.thumbnail((1024, 1024), Image.LANCZOS)
-
-    # Convert to base64 for Gemini inline_data
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=82)
-    img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-
-    lighting = "bright" if lux > 400 else ("moderate" if lux > 150 else "dim")
-
-    prompt = (
-        "You are an AI assistant helping a visually impaired person understand their surroundings.\n\n"
-        f"Lighting condition: {lighting} ({lux} lux estimated).\n\n"
-        "Describe this scene in 2-3 short sentences. Cover only:\n"
-        "- The most important objects and roughly where they are\n"
-        "- Any visible text/signs worth knowing\n"
-        "- Any immediate hazards or obstacles\n"
-        "- The setting (e.g. kitchen, street, office)\n\n"
-        "Be direct and factual. Use plain language. No markdown, no headings, no bullet points — "
-        "plain flowing sentences only. Do not speculate beyond what is clearly visible. "
-        "Keep the whole response under 50 words."
-    )
-
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
-                ]
-            }
-        ],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 400},
-    }
-
-    last_error = "unknown"
-    for model_name in model_candidates[:4]:
-        try:
-            response = _gemini_rest_request(
-                f"{_GEMINI_API_BASE}/models/{model_name}:generateContent?key={api_key}",
-                payload=payload,
-                timeout=25,
-            )
-            response_candidates = response.get("candidates", [])
-            parts = (
-                response_candidates[0].get("content", {}).get("parts", [])
-                if response_candidates else []
-            )
-            description = "".join(
-                p.get("text", "") for p in parts if "text" in p
-            ).strip()
-            if not description:
-                reason = (
-                    response_candidates[0].get("finishReason", "unknown")
-                    if response_candidates else "no candidates"
-                )
-                block = response.get("promptFeedback", {}).get("blockReason")
-                print(f"[Gemini] Empty response (finishReason={reason}, blocked={block})")
-                return {}  # fallback — model works, image itself was the problem
-
-            # Remember the working model so future calls skip discovery
-            _gemini_cache["model"] = model_name
-            print(f"[Gemini] Scene described using {model_name}")
-
-            return {
-                "result_text": description,
-                "confidence": 94.0,
-                "title": "AI Scene Description",
-                "category": "Gemini Vision AI",
-                "distance": "Environmental overview",
-                "limitations": f"Description generated by {model_name}. May not capture all details."
-            }
-        except urllib.error.HTTPError as e:
-            body = ""
-            try:
-                body = e.read().decode("utf-8", errors="replace")[:300]
-            except Exception:
-                pass
-            last_error = f"{e.code}: {body}"
-            print(f"[Gemini] {model_name} unavailable ({e.code}) — trying next model")
-            if e.code not in (404, 403, 429):
-                break  # non-model error (auth, quota, server) — don't retry others
-        except Exception as e:
-            last_error = str(e)
-            print(f"[Gemini] describe_content error: {e}")
-            break
-
-    print(f"[Gemini] All model candidates failed. Last error: {last_error}")
-    return {"gemini_error": last_error}
-
-
-def _ocr_with_gemini(pil_img: Image.Image) -> Optional[str]:
-    """
-    Extract all visible text from the image using Gemini Vision AI.
-    Far more accurate than traditional OCR on prescriptions, handwriting,
-    low-light photos and curved labels. Returns None if unavailable/failed.
+    Run one Gemini generateContent call with low-latency settings.
+    Returns (text, model_name) or None. Tries the next model on timeouts and
+    rate limits, and retries once without thinkingConfig if a model rejects it.
     """
     config = _get_gemini_candidates()
     if config is None:
         return None
     api_key, model_candidates = config
+    for model_name in model_candidates[:3]:
+        for use_thinking_cfg in (True, False):
+            generation = {"temperature": temperature, "maxOutputTokens": max_tokens}
+            if use_thinking_cfg:
+                generation["thinkingConfig"] = {"thinkingLevel": "minimal"}
+            payload = {"contents": [{"parts": parts}], "generationConfig": generation}
+            try:
+                response = _gemini_rest_request(
+                    f"{_GEMINI_API_BASE}/models/{model_name}:generateContent?key={api_key}",
+                    payload=payload,
+                    timeout=timeout,
+                )
+                candidates = response.get("candidates", [])
+                cparts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+                text = "".join(p.get("text", "") for p in cparts if "text" in p and not p.get("thought")).strip()
+                if text:
+                    _gemini_cache["model"] = model_name
+                    return text, model_name
+                break  # empty answer: try the next model
+            except urllib.error.HTTPError as e:
+                if e.code == 400 and use_thinking_cfg:
+                    continue  # model doesn't accept thinkingConfig: retry plain
+                print(f"[Gemini] {model_name} HTTP {e.code} — trying next model")
+                break
+            except Exception as e:
+                print(f"[Gemini] {model_name} error ({e}) — trying next model")
+                break
+    return None
 
-    img = pil_img.copy()
-    if max(img.size) > 1024:
-        img.thumbnail((1024, 1024), Image.LANCZOS)
 
+def _encode_jpeg(img: Image.Image, max_side: int, quality: int) -> str:
+    img = img.copy()
+    if max(img.size) > max_side:
+        img.thumbnail((max_side, max_side), Image.LANCZOS)
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=90)
-    img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    img.save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
 
+
+def _describe_with_gemini(pil_img: Image.Image, lux: int) -> Dict[str, Any]:
+    """
+    Short, spoken-first scene description for blind and low-vision users:
+    one sentence, hazards first, positions as left/right/ahead.
+    """
+    lighting = "bright" if lux > 400 else ("moderate" if lux > 150 else "dim")
     prompt = (
-        "Extract ALL text visible in this image exactly as written.\n"
-        "- Preserve the reading order and line breaks\n"
-        "- Include dosages, numbers, units, dates and labels exactly\n"
-        "- Output ONLY the extracted text, nothing else\n"
-        "- If there is no legible text, output exactly: NO_TEXT"
+        "You help a blind person understand what is in front of them. "
+        f"Lighting is {lighting}.\n"
+        "Reply with ONE short sentence of at most 20 words, ready to be spoken aloud:\n"
+        "- Mention any hazard or obstacle first (steps, cars, wet floor, sharp or hot objects).\n"
+        "- Then the 2-3 most important things and where they are, using 'ahead', 'on your left', 'on your right', 'close', 'far'.\n"
+        "- Include short visible text only if it matters (signs, labels).\n"
+        "No preamble like 'The image shows' or 'This is'. No markdown. Do not guess beyond what is clearly visible."
     )
-
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/jpeg", "data": img_b64}},
-                ]
-            }
-        ],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 800},
+    parts = [
+        {"text": prompt},
+        {"inline_data": {"mime_type": "image/jpeg", "data": _encode_jpeg(pil_img, 768, 80)}},
+    ]
+    result = _gemini_generate(parts, max_tokens=80, timeout=12, temperature=0.2)
+    if not result:
+        return {"gemini_error": "Scene description is unavailable right now. Check the backend's Gemini key and network."}
+    text, model_name = result
+    text = re.sub(r"^(the image shows|this image shows|in this image,?|this is)\s+", "", text.strip(), flags=re.I)
+    text = text[:1].upper() + text[1:] if text else text
+    print(f"[Gemini] Scene described using {model_name}")
+    return {
+        "result_text": text,
+        "confidence": 94.0,
+        "title": "Surroundings",
+        "category": "Gemini Vision AI",
+        "distance": "Environmental overview",
+        "limitations": f"Described by {model_name}. May miss small details.",
     }
 
-    for model_name in model_candidates[:4]:
-        try:
-            response = _gemini_rest_request(
-                f"{_GEMINI_API_BASE}/models/{model_name}:generateContent?key={api_key}",
-                payload=payload,
-                timeout=25,
-            )
-            response_candidates = response.get("candidates", [])
-            parts = (
-                response_candidates[0].get("content", {}).get("parts", [])
-                if response_candidates else []
-            )
-            text = "".join(p.get("text", "") for p in parts if "text" in p).strip()
-            if not text:
-                continue
-            if text.upper().strip(".\"' ") == "NO_TEXT":
-                return ""
-            _gemini_cache["model"] = model_name
-            print(f"[Gemini] OCR extracted {len(text)} chars using {model_name}")
-            return text
-        except urllib.error.HTTPError as e:
-            print(f"[Gemini] {model_name} OCR unavailable ({e.code}) — trying next model")
-            if e.code not in (404, 403, 429):
-                break
-        except Exception as e:
-            print(f"[Gemini] OCR error: {e}")
-            break
 
-    return None
+def _ocr_with_gemini(pil_img: Image.Image) -> Optional[str]:
+    """
+    Accurate text extraction for labels, prescriptions and documents.
+    Sends a high-resolution image (small print stays legible), boosts contrast for
+    dim photos, and asks for an exact transcription in reading order.
+    Returns "" when there is no text, None when Gemini is unavailable.
+    """
+    from PIL import ImageOps
+
+    img = pil_img
+    gray_mean = float(np.mean(np.asarray(img.convert("L"))))
+    if gray_mean < 90 or gray_mean > 200:
+        img = ImageOps.autocontrast(img, cutoff=1)  # rescue dim or washed-out photos
+
+    prompt = (
+        "Transcribe ALL readable text in this photo exactly as printed, for a blind person.\n"
+        "Rules:\n"
+        "- Read in natural reading order (top to bottom, left to right); one line per printed line.\n"
+        "- Copy numbers, doses, units (mg, ml, mcg), dates and times character-for-character.\n"
+        "- Do not correct, summarise, translate or add anything. Do not describe the image.\n"
+        "- If a word is partly unreadable, write your best reading followed by (?).\n"
+        "- Ignore text that is cut off at the edge or too blurry to read.\n"
+        "- If there is no readable text at all, reply exactly: NO_TEXT"
+    )
+    parts = [
+        {"text": prompt},
+        {"inline_data": {"mime_type": "image/jpeg", "data": _encode_jpeg(img, 2048, 90)}},
+    ]
+    result = _gemini_generate(parts, max_tokens=2048, timeout=20, temperature=0.0)
+    if not result:
+        return None
+    text, model_name = result
+    if text.upper().strip(".\"' ") == "NO_TEXT":
+        return ""
+    text = re.sub(r"^```[a-z]*\n?|```$", "", text.strip(), flags=re.M).strip()
+    # Re-join words hyphenated across line breaks ("medi-\ncation" -> "medication").
+    text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
+    print(f"[Gemini] OCR extracted {len(text)} chars using {model_name}")
+    return text
 
 
 def process_describe_mode(pil_img: Image.Image, np_img: np.ndarray, lux: int) -> Dict[str, Any]:
@@ -795,6 +719,27 @@ async def describe_surroundings_json(req: DescribeRequest):
         objects_detected=res_dict.get("objects_detected"),
         hazards=res_dict.get("hazards"),
     )
+
+
+class WalkRequest(BaseModel):
+    image: str = Field(..., description="Base64 camera frame from the walking user's phone")
+
+
+@app.post("/api/v1/vision/walk")
+@app.post("/vision/walk")
+def vision_walk_guidance(req: WalkRequest):
+    """
+    Walking mode: one short spoken instruction per frame (clear / caution / stop).
+    Plain `def` so it runs in a worker thread; YOLO + Gemini run in parallel.
+    """
+    from backend.app.walking import walk_guidance
+
+    pil_img, np_img, _ = decode_and_validate_image(req.image)
+    if max(pil_img.size) > 640:
+        pil_img = pil_img.copy()
+        pil_img.thumbnail((640, 640))
+        np_img = np.array(pil_img)
+    return walk_guidance(pil_img, np_img, get_yolo(), _gemini_generate, _encode_jpeg)
 
 
 @app.post("/api/v1/vision/describe/upload", response_model=VisionResponse)
@@ -1123,178 +1068,141 @@ async def transcribe_hearing_audio(req: HearingTranscribeRequest):
             except Exception:
                 pass
 
-# EchoSign AI Bridge Endpoints & Handlers
-def process_text_to_sign_payload(text: str, language: str = "english", session_id: Optional[str] = None) -> SpeechToSignResponse:
-    gloss_sequence, metadata = isl_engine.text_to_gloss(text, language)
+@app.on_event("startup")
+def _warm_signkit_recognizer():
+    # Load MediaPipe + reference poses in the background so the first frame is fast.
+    import threading
+    threading.Thread(target=signkit_recognizer.status, daemon=True).start()
+    # Load YOLO now so Walking mode's first frame is instant.
+    threading.Thread(target=get_yolo, daemon=True).start()
 
-    animation_data: List[Dict[str, Any]] = []
-    available_vocab: List[str] = []
-    missing_vocab: List[str] = []
 
-    for word in gloss_sequence:
-        sign_data = motion_library.get_sign(word)
-        if sign_data:
-            animation_data.append(sign_data)
-            available_vocab.append(word)
-        else:
-            missing_vocab.append(word)
-            # Add fingerspelling postures fallback
-            spelled_sequence = motion_library.get_fingerspelling(word)
-            if spelled_sequence:
-                animation_data.extend(spelled_sequence)
-
-    status = "completed"
-    if missing_vocab and not available_vocab:
-        status = "fingerspelling_only"
-    elif missing_vocab:
-        status = "partial_vocabulary"
-
-    return SpeechToSignResponse(
-        success=True,
-        gloss_sequence=gloss_sequence,
-        original_text=text,
-        language=language,
-        animation_data=animation_data,
-        available_vocabulary=available_vocab,
-        missing_vocabulary=missing_vocab,
-        session_id=session_id,
-        status=status
-    )
-
-@app.post("/api/v1/bridge/speech-to-sign", response_model=SpeechToSignResponse)
-@app.post("/bridge/speech-to-sign", response_model=SpeechToSignResponse)
-async def bridge_speech_to_sign(req: SpeechToSignRequest):
-    recognized_text = req.text
-    target_lang = req.language or "english"
-
-    if not recognized_text and req.audio:
-        lang_code = "en-US"
-        if target_lang.lower() in ["hindi", "hi-in", "hi"]:
-            lang_code = "hi-IN"
-        elif target_lang.lower() in ["tamil", "ta-in", "ta"]:
-            lang_code = "ta-IN"
-
-        wav_path = None
-        try:
-            wav_path, _, _ = convert_audio_payload_to_wav(req.audio, req.audio_format or "m4a")
-            recognized_text, _, _ = transcribe_speech_file(wav_path, lang_code)
-        finally:
-            if wav_path and os.path.exists(wav_path):
-                try:
-                    os.remove(wav_path)
-                except Exception:
-                    pass
-
-    if not recognized_text:
-        return SpeechToSignResponse(
-            success=False,
-            gloss_sequence=[],
-            original_text="",
-            language=target_lang,
-            animation_data=[],
-            available_vocabulary=[],
-            missing_vocabulary=[],
-            session_id=req.session_id,
-            status="no_speech_detected"
+# Sign Kit Bridge Endpoints (yap-render port)
+@app.post("/api/v1/bridge/translate-isl")
+@app.post("/bridge/translate-isl")
+def bridge_translate_isl(req: TranslateIslRequest):
+    text = (req.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Missing text.")
+    if len(text) > signkit_translator.MAX_ONLINE_TEXT_LENGTH:
+        raise HTTPException(status_code=413, detail="Online translation accepts up to 600 characters.")
+    try:
+        tokens, model = signkit_translator.translate_with_gemini(
+            text, _get_gemini_candidates, _gemini_rest_request, _GEMINI_API_BASE
         )
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return {"success": True, "tokens": tokens, "mode": "online", "model": model}
 
-    return process_text_to_sign_payload(recognized_text, target_lang, req.session_id)
 
-@app.post("/api/v1/bridge/text-to-sign", response_model=SpeechToSignResponse)
-@app.post("/bridge/text-to-sign", response_model=SpeechToSignResponse)
-def bridge_text_to_sign(req: TextToSignRequest):
-    return process_text_to_sign_payload(req.text, req.language or "english", req.session_id)
+class VoiceToSignRequest(BaseModel):
+    audio: str = Field(..., description="Base64 audio clip of one spoken phrase")
+    format: Optional[str] = Field("m4a", description="Audio container/codec extension")
+    language: Optional[str] = Field("en-US", description="Speech language (BCP-47)")
+    ai_gloss: Optional[bool] = Field(True, description="Use Gemini for ISL grammar (falls back to app's offline engine)")
 
-@app.post("/api/v1/bridge/sign-to-text", response_model=SignToTextResponse)
-@app.post("/bridge/sign-to-text", response_model=SignToTextResponse)
+
+@app.post("/api/v1/bridge/voice-to-sign")
+@app.post("/bridge/voice-to-sign")
+def bridge_voice_to_sign(req: VoiceToSignRequest):
+    """
+    One round trip per spoken phrase: speech -> text -> ISL gloss tokens.
+    Plain `def` so FastAPI runs it in a worker thread (ffmpeg + ASR + Gemini are
+    blocking) and concurrent phrases are processed in parallel.
+    """
+    t0 = time.time()
+    wav_path = None
+    try:
+        wav_path, samples, sample_rate = convert_audio_payload_to_wav(req.audio, req.format or "m4a")
+        floats = samples.astype(np.float32) / 32768.0 if len(samples) else np.zeros(1, np.float32)
+        rms = float(np.sqrt(np.mean(floats ** 2))) if len(floats) else 0.0
+        t_convert = time.time()
+        if rms < 0.004 or len(samples) < sample_rate * 0.25:
+            return {"success": True, "status": "no_speech", "transcript": "", "tokens": None,
+                    "gloss_mode": None, "timings_ms": {"convert": int((t_convert - t0) * 1000)}}
+
+        transcript, confidence, _ = transcribe_speech_file(wav_path, req.language or "en-US")
+        t_asr = time.time()
+        transcript = (transcript or "").strip()
+        if not transcript:
+            return {"success": True, "status": "no_speech", "transcript": "", "tokens": None, "gloss_mode": None,
+                    "timings_ms": {"convert": int((t_convert - t0) * 1000), "asr": int((t_asr - t_convert) * 1000)}}
+
+        tokens, gloss_mode = None, None
+        if req.ai_gloss:
+            try:
+                tokens, _model = signkit_translator.translate_with_gemini(
+                    transcript, _get_gemini_candidates, _gemini_rest_request, _GEMINI_API_BASE,
+                    timeout=3.5, max_models=1,
+                )
+                gloss_mode = "online"
+            except RuntimeError as e:
+                print(f"[VoiceToSign] AI gloss skipped: {e}")
+        t_gloss = time.time()
+        return {
+            "success": True,
+            "status": "recognized",
+            "transcript": transcript,
+            "confidence": confidence,
+            "tokens": tokens,
+            "gloss_mode": gloss_mode,
+            "timings_ms": {
+                "convert": int((t_convert - t0) * 1000),
+                "asr": int((t_asr - t_convert) * 1000),
+                "gloss": int((t_gloss - t_asr) * 1000),
+                "total": int((t_gloss - t0) * 1000),
+            },
+        }
+    finally:
+        if wav_path and os.path.exists(wav_path):
+            try:
+                os.remove(wav_path)
+            except Exception:
+                pass
+
+
+@app.post("/api/v1/bridge/sign-to-text")
+@app.post("/bridge/sign-to-text")
 def bridge_sign_to_text(req: SignToTextRequest):
-    model_status = gesture_recognizer.get_model_status()
-    extracted_landmarks = None
+    from PIL import ImageOps
 
-    # --- Path 1: Video frame provided — extract landmarks then recognize ---
-    if req.video_frame:
-        try:
-            pil_img, np_img, _ = decode_and_validate_image(req.video_frame)
-            lm_array = gesture_recognizer.extract_frame_landmarks(np_img)
-            extracted_landmarks = lm_array.tolist()
+    b64 = req.image.split(",", 1)[1] if "," in req.image else req.image
+    try:
+        pil_img = Image.open(io.BytesIO(base64.b64decode(b64)))
+        # Camera photos often carry EXIF rotation; hand shapes are orientation-sensitive.
+        pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid image payload: {e}")
+    if max(pil_img.size) > 640:
+        pil_img.thumbnail((640, 640))
+    start = time.time()
+    result = signkit_recognizer.recognize(np.array(pil_img), req.mode or "auto")
+    result["processing_ms"] = int((time.time() - start) * 1000)
+    return result
 
-            # Run single-frame heuristic recognition immediately
-            res = gesture_recognizer.recognize_single_frame(lm_array)
-            updated_status = gesture_recognizer.get_model_status()
-            return SignToTextResponse(
-                success=res["success"],
-                status=res["status"],
-                predicted_text=res.get("predicted_text"),
-                confidence=res.get("confidence"),
-                gesture_sequence=res.get("gesture_sequence", []),
-                landmarks=extracted_landmarks,
-                model_status=updated_status,
-                message=res.get("message", updated_status["message"])
-            )
-        except HTTPException:
-            raise
-        except Exception as e:
-            # Return partial success with landmarks only on unexpected errors
-            return SignToTextResponse(
-                success=False,
-                status="frame_error",
-                predicted_text=None,
-                confidence=None,
-                gesture_sequence=[],
-                landmarks=extracted_landmarks,
-                model_status=model_status,
-                message=f"Frame processing error: {e}"
-            )
 
-    # --- Path 2: Full landmarks sequence provided — run LSTM / heuristic on sequence ---
-    if req.landmarks and len(req.landmarks) > 0:
-        seq_np = np.array(req.landmarks, dtype=np.float32)
-        res = gesture_recognizer.recognize_gesture(seq_np)
-        return SignToTextResponse(
-            success=res["success"],
-            status=res["status"],
-            predicted_text=res.get("predicted_text"),
-            confidence=res.get("confidence"),
-            gesture_sequence=res.get("gesture_sequence", []),
-            landmarks=req.landmarks,
-            model_status=model_status,
-            message=res.get("message")
-        )
+_SIGNKIT_MODEL = Path(__file__).resolve().parent.parent / "assets" / "signkit" / "ybot.glb"
 
-    # --- Path 3: Nothing provided — return status info ---
-    return SignToTextResponse(
-        success=True,
-        status="ready",
-        predicted_text=None,
-        confidence=None,
-        gesture_sequence=[],
-        landmarks=None,
-        model_status=model_status,
-        message=model_status["message"]
-    )
 
-@app.post("/api/v1/bridge/text-to-speech")
-@app.post("/bridge/text-to-speech")
-def bridge_text_to_speech(payload: Dict[str, Any]):
-    return {
-        "success": True,
-        "text": payload.get("text", ""),
-        "status": "ready_for_device_tts",
-        "timestamp": time.time()
-    }
+@app.get("/signkit/ybot.glb")
+def signkit_avatar_model():
+    """Fallback source for the Sign Kit avatar model if the app's bundled copy can't be read."""
+    from fastapi.responses import FileResponse
+
+    if not _SIGNKIT_MODEL.exists():
+        raise HTTPException(status_code=404, detail="Avatar model not found.")
+    return FileResponse(_SIGNKIT_MODEL, media_type="model/gltf-binary")
+
 
 @app.get("/api/v1/bridge/sign-capabilities")
 @app.get("/bridge/sign-capabilities")
 def bridge_sign_capabilities():
     return {
         "success": True,
-        "version": "2.0.0",
-        "engine": "EchoSign AI - Indian Sign Language Bidirectional Neural Engine",
-        "motion_library": motion_library.get_stats(),
-        "gesture_model": gesture_recognizer.get_model_status(),
-        "supported_languages": ["english", "hindi", "tamil"],
-        "grammar_spec": "Indian Sign Language (SOV / Time-Topic-Comment structure)",
-        "features_per_frame": 198
+        "engine": "Sign Kit (yap-render port): Y-Bot avatar, ISL gloss, MediaPipe + KNN recognition",
+        "vocabulary": signkit_translator.SUPPORTED_TOKENS,
+        "fingerspelling_supported": True,
+        "recognizer": signkit_recognizer.status(),
     }
 
 @app.get("/health")
@@ -1304,7 +1212,7 @@ async def health_check():
         "version": "4.2.0",
         "neuralEngine": "Local Neural YOLOv8 + Windows Native OCR",
         "speechRecognition": "Google Cloud Multilingual ASR Engine + Spectral Sound Event Classifier",
-        "signLanguageEngine": "EchoSign AI ISL Keypoint Motion Library & Text-to-Gloss Engine",
+        "signLanguageEngine": "Sign Kit: ISL gloss + Y-Bot avatar + MediaPipe KNN recognizer",
         "supportedLanguages": ["en-US", "es-ES", "hi-IN", "ta-IN", "fr-FR", "de-DE"],
         "timestamp": time.time()
     }

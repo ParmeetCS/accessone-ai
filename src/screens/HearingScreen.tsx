@@ -135,7 +135,7 @@ export const HearingScreen: React.FC = () => {
     >
       {/* Feedback Notification Toast */}
       {feedbackMessage && (
-        <View style={[styles.feedbackBanner, { backgroundColor: colors.primaryContainer, borderColor: colors.primary }]}>
+        <View style={[styles.feedbackBanner, { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer }]}>
           <CheckCircle2 size={15} color={colors.onPrimary} />
           <Text style={[styles.feedbackText, { color: colors.onPrimary, fontSize: scaleFont(12) }]}>
             {feedbackMessage}
@@ -656,7 +656,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 5,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
   dbText: {
@@ -703,7 +703,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
@@ -734,7 +734,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     padding: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   actionBtn: {
@@ -807,7 +807,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   alertTriggerBar: {
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 12,
     gap: 8,
@@ -873,7 +873,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   emptyContainer: {
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 24,
     alignItems: 'center',

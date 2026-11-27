@@ -31,6 +31,7 @@ import {
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore, SensoryProfileType } from '../store/userStore';
+import { DisabilityProfileCard } from '../components/onboarding/DisabilityProfileCard';
 
 export const ProfileScreen: React.FC = () => {
   const { colors, fontScale, scaleFont, isHighContrast, toggleHighContrast, setFontScale } = useAppTheme();
@@ -39,7 +40,6 @@ export const ProfileScreen: React.FC = () => {
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const displayName = useUserStore((s) => s.displayName);
   const email = useUserStore((s) => s.email);
-  const openAuthModal = useUserStore((s) => s.openAuthModal);
   const signOut = useUserStore((s) => s.signOut);
   const updateUserProfile = useUserStore((s) => s.updateUserProfile);
 
@@ -103,42 +103,10 @@ export const ProfileScreen: React.FC = () => {
     );
   };
 
-  const sensoryOptions: Array<{
-    id: SensoryProfileType;
-    title: string;
-    desc: string;
-    icon: any;
-  }> = [
-    {
-      id: 'vision',
-      title: 'Vision Assist Focus',
-      desc: 'High-magnification HUD, max contrast, automatic OCR readouts.',
-      icon: Eye,
-    },
-    {
-      id: 'hearing',
-      title: 'Hearing & Deaf Assist',
-      desc: 'Real-time phonetic stream, haptic vibrotactile alerts, ambient radar.',
-      icon: Ear,
-    },
-    {
-      id: 'dual',
-      title: 'Combined Dual-Sensory (Recommended)',
-      desc: 'Synchronous acoustic haptics, multi-modal alerts & real-time sign overlay.',
-      icon: Layers,
-    },
-    {
-      id: 'cognitive',
-      title: 'Cognitive & High Legibility',
-      desc: 'Linearized plain language clinical notes, de-cluttered UI, high dwell targets.',
-      icon: Brain,
-    },
-  ];
-
   const voiceOptions = [
     { id: 'en-US-Neural2-F', label: 'Natural Female', tag: 'Fast / Clear' },
     { id: 'en-US-Neural2-M', label: 'Natural Male', tag: 'Deep / Resonant' },
-    { id: 'en-US-Wavenet-D', label: 'Clinical Neutral', tag: 'High-Precision' },
+    { id: 'en-US-Wavenet-D', label: 'Neutral', tag: 'Even / Calm' },
   ];
 
   return (
@@ -152,19 +120,14 @@ export const ProfileScreen: React.FC = () => {
         <View style={styles.headerTopBadge}>
           <View style={[styles.pulseDot, { backgroundColor: colors.primary }]} />
           <Text style={[styles.profileTag, { color: colors.primary, fontSize: scaleFont(11) }]}>
-            PROFILE CALIBRATION
+            YOUR PROFILE
           </Text>
-          <View style={[styles.complianceBadge, { backgroundColor: colors.primaryFixed }]}>
-            <Text style={[styles.complianceText, { color: colors.onPrimaryFixed, fontSize: scaleFont(10) }]}>
-              WCAG 2.2 AAA
-            </Text>
-          </View>
         </View>
         <Text style={[styles.screenHeading, { color: colors.text, fontSize: scaleFont(22) }]}>
           Accessibility & Settings
         </Text>
         <Text style={[styles.screenSubtitle, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-          Calibrate optical, acoustic, and cognitive neural interfaces for your clinical workflow.
+          Manage your disability profile, guardian, display and voice preferences.
         </Text>
       </View>
 
@@ -173,7 +136,7 @@ export const ProfileScreen: React.FC = () => {
         <View style={styles.accountHeaderRow}>
           <View style={styles.accountLeft}>
             <View style={[styles.avatarBadge, { backgroundColor: colors.primaryContainer }]}>
-              <Text style={[styles.avatarInitials, { color: colors.primary, fontSize: scaleFont(16) }]}>
+              <Text style={[styles.avatarInitials, { color: colors.onPrimary, fontSize: scaleFont(16) }]}>
                 {getInitials(displayName)}
               </Text>
             </View>
@@ -262,8 +225,7 @@ export const ProfileScreen: React.FC = () => {
           </View>
 
           {/* Sign In or Sign Out Action */}
-          {isAuthenticated ? (
-            <TouchableOpacity
+          <TouchableOpacity
               style={[styles.authActionBtn, { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' }]}
               onPress={handleSignOut}
               accessibilityLabel="Sign out of AccessOne"
@@ -274,19 +236,6 @@ export const ProfileScreen: React.FC = () => {
                 Sign Out
               </Text>
             </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={[styles.authActionBtn, { borderColor: colors.primary, backgroundColor: colors.primaryFixed }]}
-              onPress={openAuthModal}
-              accessibilityLabel="Sign in or register for AccessOne"
-              accessibilityRole="button"
-            >
-              <LogIn size={16} color={colors.primary} />
-              <Text style={[styles.authActionText, { color: colors.primary, fontSize: scaleFont(11) }]}>
-                Sign In
-              </Text>
-            </TouchableOpacity>
-          )}
         </View>
 
         {nameSaveSuccess && (
@@ -299,77 +248,8 @@ export const ProfileScreen: React.FC = () => {
         )}
       </View>
 
-      {/* 3. Sensory Mode Selector (Bento Cards) */}
-      <View style={styles.sectionBlock}>
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionTitleGroup}>
-            <Sliders size={18} color={colors.primary} />
-            <Text style={[styles.sectionTitle, { color: colors.text, fontSize: scaleFont(16) }]}>
-              Sensory Mode Profiles
-            </Text>
-          </View>
-          <Text style={[styles.activeTag, { color: colors.primary, fontSize: scaleFont(11) }]}>
-            1 Active
-          </Text>
-        </View>
-
-        <View style={styles.profilesStack}>
-          {sensoryOptions.map((opt) => {
-            const isSelected = sensoryProfile === opt.id;
-            const Icon = opt.icon;
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                style={[
-                  styles.profileCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: isSelected ? colors.primary : colors.border,
-                    borderWidth: isSelected ? 2 : StyleSheet.hairlineWidth,
-                  },
-                ]}
-                onPress={() => setSensoryProfile(opt.id)}
-                accessibilityLabel={`${opt.title}. ${opt.desc}. ${isSelected ? 'Selected' : 'Not selected'}`}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
-              >
-                <View style={styles.profileLeft}>
-                  <View
-                    style={[
-                      styles.profileIconBox,
-                      {
-                        backgroundColor: isSelected ? colors.primary : colors.surfaceContainerLow,
-                      },
-                    ]}
-                  >
-                    <Icon size={20} color={isSelected ? colors.onPrimary : colors.textSecondary} />
-                  </View>
-                  <View style={styles.profileTextBox}>
-                    <Text style={[styles.profileTitle, { color: colors.text, fontSize: scaleFont(14) }]}>
-                      {opt.title}
-                    </Text>
-                    <Text style={[styles.profileDesc, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                      {opt.desc}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={[
-                    styles.radioIndicator,
-                    {
-                      borderColor: isSelected ? colors.primary : colors.border,
-                      backgroundColor: isSelected ? colors.primary : 'transparent',
-                    },
-                  ]}
-                >
-                  {isSelected && <CheckCircle2 size={14} color={colors.onPrimary} />}
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
+      {/* Disability profile, guardian and NGO (from onboarding) */}
+      <DisabilityProfileCard />
 
       {/* 4. Display & Typography Preferences */}
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -601,7 +481,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
 
         <Text style={[styles.settingDesc, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
-          Number of seconds the emergency button must be held before dispatching payload to 911 CAD.
+          How long the SOS button must be held before the alert is sent to your emergency contacts.
         </Text>
 
         <View style={styles.speedButtonsRow}>
@@ -775,7 +655,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
   },
   statusDot: {
@@ -826,7 +706,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     minHeight: 40,
   },
@@ -871,7 +751,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 18,
     minHeight: 64,
   },
   profileLeft: {
@@ -884,7 +764,7 @@ const styles = StyleSheet.create({
   profileIconBox: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -962,7 +842,7 @@ const styles = StyleSheet.create({
   scaleBtn: {
     flex: 1,
     height: 44,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1008,7 +888,7 @@ const styles = StyleSheet.create({
   speedSelectBtn: {
     flex: 1,
     height: 44,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1051,7 +931,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
   syncFooterText: {

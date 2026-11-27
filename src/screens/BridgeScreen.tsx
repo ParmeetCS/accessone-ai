@@ -10,7 +10,6 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
   Mic,
   RotateCw,
@@ -45,7 +44,8 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { useBridgeStore, BridgeMode } from '../store/bridgeStore';
 import { useUserStore } from '../store/userStore';
 import { WaveformBar } from '../components/WaveformBar';
-import { EchoSignAvatar } from '../components/EchoSignAvatar';
+import { SignKitPanel, SignKitMiniPlayer } from '../components/signkit/SignKitPanel';
+import { useSignKitStore } from '../store/signKitStore';
 
 export const BridgeScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
@@ -69,29 +69,7 @@ export const BridgeScreen: React.FC = () => {
   const pendingSender = useBridgeStore((s) => s.pendingSender);
   const isReviewingTranscript = useBridgeStore((s) => s.isReviewingTranscript);
 
-  // EchoSign Animation State
-  const signAnimations = useBridgeStore((s) => s.signAnimations);
-  const glossSequence = useBridgeStore((s) => s.glossSequence);
-  const originalSentence = useBridgeStore((s) => s.originalSentence);
-  const missingVocabulary = useBridgeStore((s) => s.missingVocabulary);
-  const isTranslatingSign = useBridgeStore((s) => s.isTranslatingSign);
-  const signTranslationError = useBridgeStore((s) => s.signTranslationError);
-  const signAvatarSpeed = useBridgeStore((s) => s.signAvatarSpeed);
-
-  // EchoSign Camera & Sign Recognition State
-  const isSignCameraActive = useBridgeStore((s) => s.isSignCameraActive);
-  const signCameraFacing = useBridgeStore((s) => s.signCameraFacing);
-  const isSignRecognizing = useBridgeStore((s) => s.isSignRecognizing);
-  const recognizedSignText = useBridgeStore((s) => s.recognizedSignText);
-  const signConfidence = useBridgeStore((s) => s.signConfidence);
-  const signModelStatus = useBridgeStore((s) => s.signModelStatus);
-  const signErrorMessage = useBridgeStore((s) => s.signErrorMessage);
-  const signGestureSequence = useBridgeStore((s) => s.signGestureSequence);
-  const lastLandmarkCount = useBridgeStore((s) => s.lastLandmarkCount);
-
-  // Actions
   const setBridgeSpeed = useBridgeStore((s) => s.setBridgeSpeed);
-  const setSignAvatarSpeed = useBridgeStore((s) => s.setSignAvatarSpeed);
   const togglePartnerListening = useBridgeStore((s) => s.togglePartnerListening);
   const startUserVoiceInput = useBridgeStore((s) => s.startUserVoiceInput);
   const stopUserVoiceInput = useBridgeStore((s) => s.stopUserVoiceInput);
@@ -106,52 +84,13 @@ export const BridgeScreen: React.FC = () => {
   const replayMessageAudio = useBridgeStore((s) => s.replayMessageAudio);
 
   // EchoSign Actions
-  const translateTextToSign = useBridgeStore((s) => s.translateTextToSign);
-  const startVoiceToSignRecording = useBridgeStore((s) => s.startVoiceToSignRecording);
-  const stopVoiceToSignRecording = useBridgeStore((s) => s.stopVoiceToSignRecording);
-  const recognizeSignFromFrame = useBridgeStore((s) => s.recognizeSignFromFrame);
-  const speakRecognizedSign = useBridgeStore((s) => s.speakRecognizedSign);
-  const toggleSignCameraFacing = useBridgeStore((s) => s.toggleSignCameraFacing);
-  const toggleSignCameraActive = useBridgeStore((s) => s.toggleSignCameraActive);
-  const clearSignAnimation = useBridgeStore((s) => s.clearSignAnimation);
-  const fetchSignCapabilities = useBridgeStore((s) => s.fetchSignCapabilities);
-
-  // Camera permissions
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const cameraRef = useRef<any>(null);
-
-  // Local state for Text to Sign typing
-  const [customSignText, setCustomSignText] = useState('');
-
-  // Fetch capabilities on mount
-  useEffect(() => {
-    fetchSignCapabilities();
-  }, []);
-
   // Mode tabs definition
   const MODE_TABS: Array<{ id: BridgeMode; title: string; subtitle: string }> = [
     { id: 'voice-to-sign', title: 'Voice → Sign', subtitle: 'Speech to ISL Avatar' },
     { id: 'sign-to-voice', title: 'Sign → Voice', subtitle: 'Camera to Speech' },
     { id: 'text-to-sign', title: 'Text → Sign', subtitle: 'Type to 3D Signer' },
-    { id: 'two-way-chat', title: 'Two-Way Chat', subtitle: 'Clinical Dialogue' },
+    { id: 'two-way-chat', title: 'Two-Way Chat', subtitle: 'Conversation' },
   ];
-
-  // Handler for capturing frame from camera
-  const handleCaptureFrameForRecognition = async () => {
-    if (isSignRecognizing || !cameraRef.current) return;
-    try {
-      const photo = await cameraRef.current.takePictureAsync({
-        base64: true,
-        quality: 0.6,
-        skipProcessing: true,
-      });
-      if (photo?.base64) {
-        recognizeSignFromFrame(photo.base64);
-      }
-    } catch (e: any) {
-      console.warn('[BridgeScreen] Frame capture failed:', e.message);
-    }
-  };
 
   return (
     <KeyboardAvoidingView
@@ -215,429 +154,9 @@ export const BridgeScreen: React.FC = () => {
           </ScrollView>
         </View>
 
-        {/* 2. MODE: Voice to Sign (Feature A) */}
-        {bridgeMode === 'voice-to-sign' && (
-          <View style={styles.sectionWrap}>
-            {/* Header info */}
-            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.cardTitleLeft}>
-                  <View style={[styles.modeBadge, { backgroundColor: colors.primaryContainer }]}>
-                    <Mic size={16} color="#FFFFFF" />
-                  </View>
-                  <View>
-                    <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(14) }]}>
-                      Voice to Sign Translation
-                    </Text>
-                    <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                      Speech → Whisper → ISL Gloss → 3D Avatar
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.statusPill, { backgroundColor: colors.primaryFixed }]}>
-                  <Text style={[styles.statusPillText, { color: colors.onPrimaryFixed, fontSize: scaleFont(10) }]}>
-                    {userLang}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Speech Capture Control */}
-              <View style={[styles.voiceCaptureCard, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-                <TouchableOpacity
-                  style={[
-                    styles.bigMicBtn,
-                    { backgroundColor: isUserVoiceRecording ? colors.sos : colors.primary },
-                  ]}
-                  onPress={isUserVoiceRecording ? stopVoiceToSignRecording : startVoiceToSignRecording}
-                  accessibilityLabel={isUserVoiceRecording ? 'Stop voice recording' : 'Start speaking'}
-                  accessibilityRole="button"
-                >
-                  <Mic size={32} color="#FFFFFF" />
-                </TouchableOpacity>
-
-                <View style={styles.voiceCaptureInfo}>
-                  <Text style={[styles.voiceStateTitle, { color: colors.text, fontSize: scaleFont(14) }]}>
-                    {isUserVoiceRecording ? 'Listening to your speech...' : 'Tap Mic & Speak Sentence'}
-                  </Text>
-                  <Text style={[styles.voiceStateDesc, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                    {isUserVoiceRecording
-                      ? 'Say words like "Hello, how are you", "Take medicine with food"'
-                      : 'Audio is converted to ISL grammar and visualized on avatar'}
-                  </Text>
-
-                  {/* Waveform indicator */}
-                  <View style={styles.waveformRow}>
-                    <WaveformBar isActive={isUserVoiceRecording} color={colors.primary} barCount={16} height={22} />
-                  </View>
-                </View>
-              </View>
-
-              {/* Translation in progress indicator */}
-              {isTranslatingSign && (
-                <View style={[styles.translatingRow, { backgroundColor: colors.surfaceContainer }]}>
-                  <ActivityIndicator size="small" color={colors.primary} />
-                  <Text style={[styles.translatingText, { color: colors.primary, fontSize: scaleFont(12) }]}>
-                    Translating into Indian Sign Language Gloss...
-                  </Text>
-                </View>
-              )}
-
-              {/* Translation error message if any */}
-              {signTranslationError && (
-                <View style={[styles.errorRow, { backgroundColor: colors.sosContainer }]}>
-                  <AlertTriangle size={15} color={colors.sos} />
-                  <Text style={[styles.errorText, { color: colors.sos, fontSize: scaleFont(11) }]}>
-                    {signTranslationError}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* 3D Animated Avatar Viewer */}
-            <EchoSignAvatar
-              animationList={signAnimations}
-              glossSequence={glossSequence}
-              originalText={originalSentence}
-              missingVocabulary={missingVocabulary}
-              isLoading={isTranslatingSign}
-            />
-
-            {/* Quick vocalization sample pills to test easily */}
-            <View style={styles.samplePhrasesSection}>
-              <Text style={[styles.sectionHeading, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-                OR TAP A CLINICAL PHRASE TO ANIMATE SIGN LANGUAGE:
-              </Text>
-              <View style={styles.pillsWrap}>
-                {[
-                  'Hello, how are you?',
-                  'Please take one tablet with water',
-                  'Do you have fever or pain?',
-                  'Doctor please help emergency',
-                  'Thank you good morning',
-                ].map((sample, i) => (
-                  <TouchableOpacity
-                    key={i}
-                    style={[styles.samplePill, { backgroundColor: colors.surface, borderColor: colors.border }]}
-                    onPress={() => translateTextToSign(sample, 'english')}
-                    accessibilityLabel={`Animate sign: ${sample}`}
-                    accessibilityRole="button"
-                  >
-                    <Sparkles size={12} color={colors.primary} />
-                    <Text style={[styles.samplePillText, { color: colors.text, fontSize: scaleFont(11) }]}>
-                      {sample}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* 3. MODE: Sign to Voice (Feature B) */}
-        {bridgeMode === 'sign-to-voice' && (
-          <View style={styles.sectionWrap}>
-            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.cardTitleLeft}>
-                  <View style={[styles.modeBadge, { backgroundColor: colors.secondaryContainer }]}>
-                    <Camera size={16} color={colors.onSecondaryContainer} />
-                  </View>
-                  <View>
-                    <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(14) }]}>
-                      Sign Language to Voice
-                    </Text>
-                    <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                      Camera → MediaPipe (198 Keypoints) → LSTM → Speech
-                    </Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={[styles.cameraSwitchBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
-                  onPress={toggleSignCameraFacing}
-                  accessibilityLabel="Switch front and rear camera"
-                  accessibilityRole="button"
-                >
-                  <SwitchCamera size={15} color={colors.primary} />
-                  <Text style={[styles.cameraSwitchText, { color: colors.primary, fontSize: scaleFont(10) }]}>
-                    {signCameraFacing.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Camera Permission Verification */}
-              {!cameraPermission?.granted ? (
-                <View style={[styles.permissionBox, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-                  <AlertTriangle size={24} color={colors.primary} />
-                  <Text style={[styles.permTitle, { color: colors.text, fontSize: scaleFont(13) }]}>
-                    Camera Permission Required
-                  </Text>
-                  <Text style={[styles.permDesc, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                    AccessOne AI requires front camera access to track hand signs and gestures for real-time translation.
-                  </Text>
-                  <TouchableOpacity
-                    style={[styles.permBtn, { backgroundColor: colors.primary }]}
-                    onPress={requestCameraPermission}
-                    accessibilityLabel="Grant camera access"
-                    accessibilityRole="button"
-                  >
-                    <Text style={[styles.permBtnText, { color: colors.onPrimary, fontSize: scaleFont(12) }]}>
-                      Grant Camera Permission
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <View style={styles.cameraBoxContainer}>
-                  {/* Live Camera View */}
-                  <View style={styles.cameraPreviewWrapper}>
-                    <CameraView
-                      ref={cameraRef}
-                      style={StyleSheet.absoluteFill}
-                      facing={signCameraFacing}
-                    />
-
-                    {/* Live HUD Overlay as Sibling Overlay */}
-                    <View style={styles.cameraOverlay} pointerEvents="box-none">
-                      <View style={styles.cameraHudTop}>
-                        <View style={styles.hudBadge}>
-                          <View style={styles.recordingDot} />
-                          <Text style={styles.hudBadgeText}>
-                            198 KEYPOINTS TRACKER
-                          </Text>
-                        </View>
-                        <View style={styles.hudBadge}>
-                          <Text style={styles.hudBadgeText}>
-                            {signCameraFacing === 'front' ? 'FRONT CAM' : 'BACK CAM'}
-                          </Text>
-                        </View>
-                      </View>
-
-                      {/* Center framing crosshair */}
-                      <View style={styles.framingCrosshair}>
-                        <View style={[styles.framingCorner, styles.cornerTL]} />
-                        <View style={[styles.framingCorner, styles.cornerTR]} />
-                        <View style={[styles.framingCorner, styles.cornerBL]} />
-                        <View style={[styles.framingCorner, styles.cornerBR]} />
-                        <Text style={styles.crosshairText}>
-                          Place Hands & Upper Torso In Frame
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* Recognition Trigger Controls */}
-                  <View style={styles.cameraActionRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.captureSignBtn,
-                        { backgroundColor: isSignRecognizing ? colors.surfaceContainerHigh : colors.primary },
-                      ]}
-                      onPress={handleCaptureFrameForRecognition}
-                      disabled={isSignRecognizing}
-                      accessibilityLabel="Capture sign gesture"
-                      accessibilityRole="button"
-                    >
-                      {isSignRecognizing ? (
-                        <ActivityIndicator size="small" color={colors.onPrimary} />
-                      ) : (
-                        <Camera size={18} color={colors.onPrimary} />
-                      )}
-                      <Text style={[styles.captureSignBtnText, { color: colors.onPrimary, fontSize: scaleFont(13) }]}>
-                        {isSignRecognizing ? 'Extracting Landmarks...' : 'Recognize Sign Gesture'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-
-              {/* Model Weights Status Banner (Transparent Reporting) */}
-              <View style={[styles.modelAuditCard, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-                <View style={styles.modelAuditHeader}>
-                  <AlertTriangle size={15} color="#D97706" />
-                  <Text style={[styles.modelAuditTitle, { color: colors.text, fontSize: scaleFont(12) }]}>
-                    EchoSign Neural Classifier Audit
-                  </Text>
-                </View>
-                <Text style={[styles.modelAuditBody, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-                  {signModelStatus?.message ||
-                    'EchoSign LSTM gesture recognition weights (model.h5) are not packaged in this repo. Camera landmark extraction (198 features: 126 hand + 72 pose) is fully operational. Train model with ISL-CSLTR dataset to enable automated sign predictions.'}
-                </Text>
-                {signModelStatus?.setup_requirements && (
-                  <View style={[styles.setupCodeBox, { backgroundColor: '#0B1C30' }]}>
-                    <Text style={styles.setupCodeText}>
-                      $ {signModelStatus.setup_requirements.training_command}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Recognition Result Display */}
-              {recognizedSignText ? (
-                <View style={[styles.resultCard, { backgroundColor: colors.primaryContainer }]}>
-                  <View style={styles.resultHeader}>
-                    <Text style={[styles.resultLabel, { color: colors.onPrimary, fontSize: scaleFont(11) }]}>
-                      RECOGNIZED SIGN TRANSLATION
-                    </Text>
-                    {signConfidence && (
-                      <Text style={[styles.resultConf, { color: colors.onPrimary, fontSize: scaleFont(10) }]}>
-                        {Math.round(signConfidence)}% Confidence
-                      </Text>
-                    )}
-                  </View>
-                  <Text style={[styles.resultText, { color: '#FFFFFF', fontSize: scaleFont(18) }]}>
-                    "{recognizedSignText}"
-                  </Text>
-
-                  {/* Vocalize to room button */}
-                  <TouchableOpacity
-                    style={[styles.vocalizeBtn, { backgroundColor: colors.primary }]}
-                    onPress={() => speakRecognizedSign(recognizedSignText)}
-                    accessibilityLabel="Speak translated sign aloud to room"
-                    accessibilityRole="button"
-                  >
-                    <Volume2 size={16} color={colors.onPrimary} />
-                    <Text style={[styles.vocalizeBtnText, { color: colors.onPrimary, fontSize: scaleFont(12) }]}>
-                      Speak Aloud to Room
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null}
-            </View>
-          </View>
-        )}
-
-        {/* 4. MODE: Text to Sign (Feature C) */}
-        {bridgeMode === 'text-to-sign' && (
-          <View style={styles.sectionWrap}>
-            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.cardTitleLeft}>
-                  <View style={[styles.modeBadge, { backgroundColor: colors.secondaryContainer }]}>
-                    <BookOpen size={16} color={colors.onSecondaryContainer} />
-                  </View>
-                  <View>
-                    <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(14) }]}>
-                      Text to Indian Sign Language
-                    </Text>
-                    <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                      Text Input → ISL Grammar Reordering → 3D Avatar
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.statusPill, { backgroundColor: colors.primaryFixed }]}>
-                  <Text style={[styles.statusPillText, { color: colors.onPrimaryFixed, fontSize: scaleFont(10) }]}>
-                    ISL Grammar
-                  </Text>
-                </View>
-              </View>
-
-              {/* Text Input Box */}
-              <View style={styles.textInputBox}>
-                <TextInput
-                  style={[
-                    styles.signTextInput,
-                    {
-                      backgroundColor: colors.surfaceContainerLow,
-                      color: colors.text,
-                      borderColor: colors.border,
-                      fontSize: scaleFont(14),
-                    },
-                  ]}
-                  placeholder="Type sentence in English, Hindi, or Tamil (e.g., 'Take medicine twice daily')..."
-                  placeholderTextColor={colors.textMuted}
-                  multiline
-                  numberOfLines={3}
-                  value={customSignText}
-                  onChangeText={setCustomSignText}
-                  accessibilityLabel="Text input for sign language translation"
-                />
-
-                <View style={styles.textActionRow}>
-                  <TouchableOpacity
-                    style={[styles.textClearBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
-                    onPress={() => setCustomSignText('')}
-                    accessibilityLabel="Clear text"
-                    accessibilityRole="button"
-                  >
-                    <Text style={[styles.textClearBtnText, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                      Clear
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.translateSignBtn,
-                      {
-                        backgroundColor: customSignText.trim() ? colors.primary : colors.surfaceContainerHigh,
-                      },
-                    ]}
-                    onPress={() => translateTextToSign(customSignText, 'english')}
-                    disabled={!customSignText.trim() || isTranslatingSign}
-                    accessibilityLabel="Translate text to sign animation"
-                    accessibilityRole="button"
-                  >
-                    {isTranslatingSign ? (
-                      <ActivityIndicator size="small" color={colors.onPrimary} />
-                    ) : (
-                      <Sparkles size={16} color={customSignText.trim() ? colors.onPrimary : colors.textMuted} />
-                    )}
-                    <Text
-                      style={[
-                        styles.translateSignBtnText,
-                        {
-                          color: customSignText.trim() ? colors.onPrimary : colors.textMuted,
-                          fontSize: scaleFont(12),
-                        },
-                      ]}
-                    >
-                      {isTranslatingSign ? 'Generating...' : 'Translate to Sign'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Sample Quick Phrases */}
-              <View style={styles.quickMedicalChipsRow}>
-                <Text style={[styles.sectionHeading, { color: colors.textSecondary, fontSize: scaleFont(10) }]}>
-                  PRESET MEDICAL QUERIES:
-                </Text>
-                <View style={styles.pillsWrap}>
-                  {[
-                    'Take one tablet with food',
-                    'Do you have any allergy?',
-                    'Emergency hospital doctor',
-                    'Please drink water and rest',
-                  ].map((phrase, idx) => (
-                    <TouchableOpacity
-                      key={idx}
-                      style={[styles.samplePill, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
-                      onPress={() => {
-                        setCustomSignText(phrase);
-                        translateTextToSign(phrase, 'english');
-                      }}
-                      accessibilityLabel={`Translate preset: ${phrase}`}
-                      accessibilityRole="button"
-                    >
-                      <Text style={[styles.samplePillText, { color: colors.text, fontSize: scaleFont(11) }]}>
-                        {phrase}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            </View>
-
-            {/* 3D Animated Avatar Viewer */}
-            <EchoSignAvatar
-              animationList={signAnimations}
-              glossSequence={glossSequence}
-              originalText={originalSentence}
-              missingVocabulary={missingVocabulary}
-              isLoading={isTranslatingSign}
-            />
-          </View>
+        {/* 2–4. Sign Kit modes: Voice → Sign, Sign → Voice, Text → Sign */}
+        {bridgeMode !== 'two-way-chat' && (
+          <SignKitPanel mode={bridgeMode} onModeChange={setBridgeMode} />
         )}
 
         {/* 5. MODE: Two-Way Chat (Clinical Consultation Dialogue) */}
@@ -717,16 +236,16 @@ export const BridgeScreen: React.FC = () => {
                   <View>
                     <View style={styles.aslTitleRow}>
                       <Text style={[styles.aslTitle, { color: colors.text, fontSize: scaleFont(13) }]}>
-                        EchoSign ISL Avatar Assist
+                        Sign Kit ISL Avatar
                       </Text>
                       <View style={[styles.readyTag, { backgroundColor: colors.primaryFixed }]}>
                         <Text style={[styles.readyTagText, { color: colors.onPrimaryFixed, fontSize: scaleFont(9) }]}>
-                          ACTIVE (60 FPS)
+                          3D SIGNER
                         </Text>
                       </View>
                     </View>
                     <Text style={[styles.aslSubtitle, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                      Articulated 198-keypoint signer for clinical speech
+                      Signs the provider's latest message in ISL
                     </Text>
                   </View>
                 </View>
@@ -751,13 +270,9 @@ export const BridgeScreen: React.FC = () => {
               {/* Collapsible Live Avatar Drawer */}
               {showAslDrawer && (
                 <View style={[styles.aslExpandedPane, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-                  <EchoSignAvatar
-                    animationList={signAnimations}
-                    glossSequence={glossSequence}
-                    originalText={originalSentence || 'Take one tablet twice daily with food'}
-                    missingVocabulary={missingVocabulary}
-                  />
-                </View>
+                  <SignKitMiniPlayer
+                    text={[...messages].reverse().find((m) => m.sender === 'doctor')?.text || ''}
+                  />                </View>
               )}
             </View>
 
@@ -848,7 +363,10 @@ export const BridgeScreen: React.FC = () => {
 
                           <TouchableOpacity
                             style={[styles.bubbleBtn, { backgroundColor: colors.surfaceContainerLow }]}
-                            onPress={() => translateTextToSign(item.text, 'english')}
+                            onPress={() => {
+                              if (!showAslDrawer) toggleAslDrawer();
+                              useSignKitStore.getState().startAnimations(item.text);
+                            }}
                             accessibilityLabel="Translate doctor message to ISL sign"
                             accessibilityRole="button"
                           >
@@ -1042,7 +560,7 @@ export const BridgeScreen: React.FC = () => {
                       fontSize: scaleFont(14),
                     },
                   ]}
-                  placeholder="Type here to synthesize clinical audio to room..."
+                  placeholder="Type here and the phone will speak it aloud..."
                   placeholderTextColor={colors.textMuted}
                   multiline={true}
                   numberOfLines={3}
@@ -1137,7 +655,7 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   modeRibbonContainer: {
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 6,
   },
@@ -1148,7 +666,7 @@ const styles = StyleSheet.create({
   modeTabBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1189,7 +707,7 @@ const styles = StyleSheet.create({
   modeBadge: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1212,7 +730,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
   bigMicBtn: {
@@ -1304,7 +822,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
@@ -1330,7 +848,7 @@ const styles = StyleSheet.create({
   },
   cameraPreviewWrapper: {
     height: 260,
-    borderRadius: 14,
+    borderRadius: 18,
     overflow: 'hidden',
     backgroundColor: '#000000',
     position: 'relative',
@@ -1433,7 +951,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   modelAuditCard: {
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 12,
     gap: 6,
@@ -1460,7 +978,7 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
   },
   resultCard: {
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 14,
     gap: 8,
   },
@@ -1496,7 +1014,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   signTextInput: {
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 12,
     minHeight: 74,
@@ -1606,7 +1124,7 @@ const styles = StyleSheet.create({
   avatarIconPlaceholder: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1642,7 +1160,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   aslExpandedPane: {
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 8,
   },
@@ -1773,7 +1291,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
   partnerMicBtn: {
@@ -1830,7 +1348,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   typedInput: {
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 12,
     minHeight: 74,
@@ -1844,7 +1362,7 @@ const styles = StyleSheet.create({
   clearBtn: {
     paddingHorizontal: 14,
     height: 48,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1902,7 +1420,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   reviewInput: {
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 10,
     minHeight: 64,

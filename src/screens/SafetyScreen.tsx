@@ -27,6 +27,7 @@ import {
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useSafetyStore } from '../store/safetyStore';
+import { useUserStore } from '../store/userStore';
 
 export const SafetyScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
@@ -55,9 +56,16 @@ export const SafetyScreen: React.FC = () => {
   // Screen flash animation when SOS is triggered
   const flashAnim = useRef(new Animated.Value(1)).current;
 
+  const loadContacts = useSafetyStore((s) => s.loadContacts);
+  const userId = useUserStore((s) => s.user?.id);
+
   useEffect(() => {
     fetchCurrentLocation();
   }, []);
+
+  useEffect(() => {
+    loadContacts();
+  }, [userId]);
 
   useEffect(() => {
     if (sosTriggered) {
@@ -134,12 +142,12 @@ export const SafetyScreen: React.FC = () => {
           <View style={styles.priorityBadge}>
             <View style={[styles.priorityDot, { backgroundColor: '#FFFFFF' }]} />
             <Text style={styles.priorityText}>
-              {sosTriggered ? 'SOS DISPATCHED (LIVE)' : 'PRIORITY 1 ARMED'}
+              {sosTriggered ? 'SOS ALERT ACTIVE' : 'SOS READY'}
             </Text>
           </View>
           <View style={styles.cadLinkHeader}>
             <ShieldCheck size={16} color="#FFFFFF" />
-            <Text style={styles.cadLinkText}>911 CAD Direct</Text>
+            <Text style={styles.cadLinkText}>Alerts your contacts</Text>
           </View>
         </View>
 
@@ -178,7 +186,7 @@ export const SafetyScreen: React.FC = () => {
                 pressed && { transform: [{ scale: 0.94 }] },
               ]}
               accessibilityLabel="Press and hold 3 seconds to trigger emergency SOS"
-              accessibilityHint="Dispatches live GPS coordinates and clinical profile to emergency services"
+              accessibilityHint="Records an SOS with your live GPS location for your emergency contacts. In danger, also call 112."
               accessibilityRole="button"
             >
               <ShieldAlert size={34} color={colors.sos} />
@@ -524,7 +532,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.25)',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 16,
   },
   priorityDot: {
     width: 6,
@@ -609,7 +617,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     backgroundColor: 'rgba(0,0,0,0.2)',
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     marginTop: 4,
   },
   telemetryItemText: {
@@ -644,7 +652,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 10,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     minHeight: 56,
   },
@@ -698,14 +706,14 @@ const styles = StyleSheet.create({
   lockBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   lockText: {
     fontWeight: '700',
   },
   mapPlaceholder: {
     height: 110,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 10,
     justifyContent: 'space-between',
@@ -748,7 +756,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 44,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   mapBtnText: {
@@ -759,7 +767,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   patientName: {
@@ -806,7 +814,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
   contactLeft: {

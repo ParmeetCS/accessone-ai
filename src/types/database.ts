@@ -15,6 +15,53 @@ export type BridgeMessageType = 'patient_voice' | 'provider_voice' | 'system' | 
 export type HearingSessionStatus = 'listening' | 'paused' | 'ended';
 export type ActivityType = 'vision' | 'hearing' | 'bridge' | 'safety' | 'settings' | 'auth';
 export type DeviceConnectionStatus = 'connected' | 'disconnected' | 'standby';
+export type DisabilityType = 'visual' | 'hearing' | 'speech' | 'deafblind' | 'locomotor' | 'cognitive';
+
+export type GuardianRow = {
+  id: string;
+  user_id: string;
+  full_name: string;
+  relationship: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  id_proof_type: string | null;
+  id_proof_number: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type NgoAffiliationRow = {
+  id: string;
+  user_id: string;
+  affiliated_member: 'self' | 'guardian' | 'both';
+  ngo_name: string;
+  registration_number: string | null;
+  contact_person: string | null;
+  phone: string | null;
+  email: string | null;
+  office_address: string | null;
+  office_latitude: number | null;
+  office_longitude: number | null;
+  location_accuracy_m: number | null;
+  location_captured_at: string | null;
+  verification_status: 'pending' | 'verified' | 'rejected';
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConsentRecordRow = {
+  id: string;
+  user_id: string;
+  terms_version: string;
+  accepted: boolean;
+  signer_name: string;
+  signer_role: 'self' | 'guardian';
+  signature_svg: string;
+  signed_at: string;
+  device_info: Json;
+  created_at: string;
+};
 
 export interface Database {
   public: {
@@ -31,6 +78,12 @@ export interface Database {
           language: string;
           tts_voice: string;
           speech_rate: number;
+          disabilities?: DisabilityType[];
+          disability_notes?: string | null;
+          phone?: string | null;
+          date_of_birth?: string | null;
+          onboarding_completed?: boolean;
+          onboarding_completed_at?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -59,12 +112,42 @@ export interface Database {
           language?: string;
           tts_voice?: string;
           speech_rate?: number;
+          disabilities?: DisabilityType[];
+          disability_notes?: string | null;
+          phone?: string | null;
+          date_of_birth?: string | null;
+          onboarding_completed?: boolean;
           created_at?: string;
           updated_at?: string;
         };
         Relationships: [];
       };
 
+      guardians: {
+        Row: GuardianRow;
+        Insert: Partial<GuardianRow> & { user_id: string; full_name: string; relationship: string; phone: string };
+        Update: Partial<GuardianRow>;
+        Relationships: [];
+      };
+      ngo_affiliations: {
+        Row: NgoAffiliationRow;
+        Insert: Partial<NgoAffiliationRow> & { user_id: string; ngo_name: string };
+        Update: Partial<NgoAffiliationRow>;
+        Relationships: [];
+      };
+      consent_records: {
+        Row: ConsentRecordRow;
+        Insert: Partial<ConsentRecordRow> & {
+          user_id: string;
+          terms_version: string;
+          signer_name: string;
+          signer_role: 'self' | 'guardian';
+          signature_svg: string;
+        };
+        /** Consent records are append-only (no UPDATE policy in the database). */
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       user_preferences: {
         Row: {
           id: string;
@@ -370,7 +453,12 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      complete_onboarding: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

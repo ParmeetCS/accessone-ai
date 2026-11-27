@@ -25,35 +25,41 @@ export interface ColorTheme {
   warningContainer: string;
   accent: string;
   cardShadow: string;
+  success: string;
+  successContainer: string;
 }
 
+// Soft neutral "fintech" look: light grey canvas, white rounded cards,
+// near-black primary actions and a lavender accent for highlights and charts.
 export const lightColors: ColorTheme = {
   isDark: false,
-  background: '#F8FAFC',
+  background: '#F2F2F5',
   surface: '#FFFFFF',
-  surfaceContainer: '#EFF4FF',
-  surfaceContainerLow: '#F1F5F9',
-  surfaceContainerHigh: '#E2E8F0',
-  border: '#E2E8F0',
-  primary: '#0D7A5F', // Clinical Teal
-  primaryContainer: '#0E836D',
-  primaryFixed: '#D1FAE5',
-  primaryFixedDim: '#77D8BE',
+  surfaceContainer: '#F5F5F8',
+  surfaceContainerLow: '#F7F7F9',
+  surfaceContainerHigh: '#EAEAEE',
+  border: '#ECECF0',
+  primary: '#151517', // Near-black (active tabs, primary buttons)
+  primaryContainer: '#6E72E0', // Lavender accent surface (white content on top)
+  primaryFixed: '#EEEFFD',
+  primaryFixedDim: '#B4B7F4',
   onPrimary: '#FFFFFF',
-  onPrimaryFixed: '#002019',
-  text: '#0F172A', // Dark Slate
-  textSecondary: '#475569',
-  textMuted: '#64748B',
-  sos: '#DC2626', // Emergency Red
-  sosContainer: '#FEE2E2',
+  onPrimaryFixed: '#2E318F',
+  text: '#151517',
+  textSecondary: '#55555F',
+  textMuted: '#8B8B96',
+  sos: '#E5484D', // Emergency Red
+  sosContainer: '#FDECEC',
   onSos: '#FFFFFF',
-  secondary: '#545F73',
-  secondaryContainer: '#D5E0F8',
-  onSecondaryContainer: '#1E293B',
+  secondary: '#5B5B66',
+  secondaryContainer: '#E9E9F7',
+  onSecondaryContainer: '#1F1F24',
   warning: '#D97706',
   warningContainer: '#FEF3C7',
-  accent: '#0D7A5F',
-  cardShadow: 'rgba(15, 23, 42, 0.06)',
+  accent: '#6E72E0',
+  cardShadow: 'rgba(20, 20, 30, 0.05)',
+  success: '#22A45D',
+  successContainer: '#E6F6EC',
 };
 
 export const highContrastColors: ColorTheme = {
@@ -83,4 +89,6 @@ export const highContrastColors: ColorTheme = {
   warningContainer: '#451A03',
   accent: '#1ABC9C',
   cardShadow: 'rgba(255, 255, 255, 0.1)',
+  success: '#4ADE80',
+  successContainer: '#052E16',
 };

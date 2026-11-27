@@ -5,9 +5,20 @@
 
 import Constants from 'expo-constants';
 
-// Automatically detect dev server host IP when running in Expo Go
-const devHost = Constants?.expoConfig?.hostUri?.split(':')[0] || 'localhost';
-export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || `http://${devHost}:8000/api/v1`;
+// Automatically detect dev server host IP when running in Expo Go.
+// The FastAPI backend runs on the same PC as Metro, so in development we prefer the
+// Metro LAN IP over a hard-coded EXPO_PUBLIC_API_URL (which goes stale whenever the
+// PC's Wi-Fi IP changes). Set EXPO_PUBLIC_API_URL_FORCE=1 to always use the env URL
+// (e.g. a deployed backend).
+const devHost = Constants?.expoConfig?.hostUri?.split(':')[0];
+const isLanIp = !!devHost && /^\d{1,3}(\.\d{1,3}){3}$/.test(devHost);
+const envUrl = process.env.EXPO_PUBLIC_API_URL;
+const forceEnv = process.env.EXPO_PUBLIC_API_URL_FORCE === '1';
+
+export const API_BASE_URL =
+  envUrl && (forceEnv || !__DEV__ || !isLanIp)
+    ? envUrl
+    : `http://${devHost || 'localhost'}:8000/api/v1`;
 
 export interface VisionApiResponse {
   success: boolean;
@@ -53,63 +64,37 @@ export interface HearingTranscribeResponse {
   error?: string;
 }
 
-export interface EchoSignAnimationData {
-  word: string;
-  type: 'motion_keypoints' | 'fingerspelling';
-  keypoints: number[][]; // [frames x 198]
-  duration: number;
-  num_frames: number;
-  source: string;
-  character?: string;
-  available: boolean;
-}
-
-export interface SpeechToSignApiResponse {
+export interface SignKitRecognition {
   success: boolean;
-  gloss_sequence: string[];
-  original_text: string;
-  language: string;
-  animation_data: EchoSignAnimationData[];
-  available_vocabulary: string[];
-  missing_vocabulary: string[];
-  session_id?: string;
-  status: string;
-}
-
-export interface SignToTextApiResponse {
-  success: boolean;
-  status: string;
-  predicted_text?: string;
-  confidence?: number;
-  gesture_sequence: string[];
-  landmarks?: number[];
-  model_status: {
-    operational: boolean;
-    weights_found: boolean;
-    weights_path?: string;
-    expected_features: number;
-    vocabulary_size: number;
-    supported_vocabulary: string[];
-    message: string;
-  };
+  status: 'recognized' | 'uncertain' | 'no_hand' | 'unavailable' | 'network_error';
+  label: string | null;
+  confidence: number;
+  hands: number;
+  /** Per hand: 21 [x, y] points, normalized 0–1 in the captured image. */
+  landmarks: number[][][];
   message?: string;
+  processing_ms?: number;
 }
 
-export interface SignCapabilitiesResponse {
+export interface WalkGuidance {
   success: boolean;
-  version: string;
-  engine: string;
-  motion_library: {
-    total_words: number;
-    avg_duration: number;
-    total_samples: number;
-    sample_words: string[];
-    fingerspelling_supported: boolean;
-    feature_dimension: number;
-  };
-  gesture_model: Record<string, any>;
-  supported_languages: string[];
-  grammar_spec: string;
+  level: 'clear' | 'caution' | 'stop';
+  /** Short spoken instruction, e.g. "Stop. Steps going down ahead." */
+  say: string;
+  source: 'ai' | 'detector';
+  objects: Array<{ label: string; side: string; in_path: boolean; proximity: number; conf: number }>;
+  timings_ms?: Record<string, number>;
+}
+
+export interface VoiceToSignResponse {
+  success: boolean;
+  status: 'recognized' | 'no_speech' | 'error';
+  transcript: string;
+  /** ISL gloss from Gemini, or null when AI glossing is off/unavailable (app glosses offline). */
+  tokens: string[] | null;
+  gloss_mode: 'online' | null;
+  timings_ms?: Record<string, number>;
+  message?: string;
 }
 
 export interface VoiceSynthesisRequest {
@@ -167,7 +152,7 @@ export const api = {
       try {
         const controller = new AbortController();
         // OCR can be slow on complex documents; Gemini is fast (~2-5s)
-        const timeoutMs = payload.mode === 'ocr' || payload.mode === 'barcode' ? 60000 : 45000;
+        const timeoutMs = payload.mode === 'ocr' || payload.mode === 'barcode' ? 30000 : 20000;
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
         const res = await fetch(`${API_BASE_URL}/vision`, {
@@ -214,6 +199,29 @@ export const api = {
     },
 
     /**
+     * POST /api/v1/vision/walk
+     * Walking mode: one short clear/caution/stop instruction per frame. Null when unreachable.
+     */
+    walk: async (image: string): Promise<WalkGuidance | null> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(`${API_BASE_URL}/vision/walk`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image }),
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        return (await res.json()) as WalkGuidance;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    },
+
+    /**
      * POST /api/v1/vision/describe
      * Dedicated endpoint: AI-powered scene description for visually impaired users.
      * Uses Gemini 1.5 Flash multimodal (if GEMINI_API_KEY set on backend), YOLO fallback.
@@ -225,8 +233,8 @@ export const api = {
       const startTime = Date.now();
       try {
         const controller = new AbortController();
-        // Gemini flash models can take up to ~40s under load; give headroom
-        const timeoutId = setTimeout(() => controller.abort(), 45000);
+        // Short descriptions return in ~1-3 s; give headroom for slow networks.
+        const timeoutId = setTimeout(() => controller.abort(), 20000);
 
         const res = await fetch(`${API_BASE_URL}/vision/describe`, {
           method: 'POST',
@@ -244,7 +252,19 @@ export const api = {
 
         return await res.json() as VisionApiResponse;
       } catch (error: any) {
-        // Fall back to main endpoint on any error
+        if (error?.name === 'AbortError') {
+          // Don't double the wait by retrying a request that already timed out.
+          return {
+            success: false,
+            mode: 'describe',
+            result_text: 'Scene description timed out. Please try again.',
+            confidence: 0,
+            processing_ms: Date.now() - startTime,
+            title: 'Analysis Timed Out',
+            category: 'Network / Offline Mode',
+          };
+        }
+        // Fall back to main endpoint on other errors
         return api.vision.analyze({ image: payload.image, mode: 'describe', language: payload.language });
       }
     },
@@ -320,142 +340,71 @@ export const api = {
 
   bridge: {
     /**
-     * POST /api/v1/bridge/speech-to-sign
-     * Converts spoken voice (or recognized text) to Indian Sign Language (ISL) gloss and 198-keypoint motion data.
+     * POST /api/v1/bridge/voice-to-sign
+     * One spoken phrase -> transcript + ISL gloss in a single round trip.
      */
-    speechToSign: async (payload: {
-      text?: string;
-      audio?: string;
-      audioFormat?: string;
-      language?: string;
-      sessionId?: string;
-    }): Promise<SpeechToSignApiResponse> => {
+    voiceToSign: async (payload: { audio: string; format?: string; language?: string; aiGloss: boolean }): Promise<VoiceToSignResponse> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
-        const res = await fetch(`${API_BASE_URL}/bridge/speech-to-sign`, {
+        const res = await fetch(`${API_BASE_URL}/bridge/voice-to-sign`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            text: payload.text,
             audio: payload.audio,
-            audio_format: payload.audioFormat || 'm4a',
-            language: payload.language || 'english',
-            session_id: payload.sessionId,
+            format: payload.format || 'm4a',
+            language: payload.language || 'en-US',
+            ai_gloss: payload.aiGloss,
           }),
+          signal: controller.signal,
         });
-
-        if (!res.ok) {
-          throw new Error(`Server returned status ${res.status}`);
-        }
+        if (!res.ok) throw new Error(`Server returned status ${res.status}`);
         return await res.json();
       } catch (err: any) {
-        console.warn('[Bridge API] speechToSign error:', err.message);
         return {
           success: false,
-          gloss_sequence: [],
-          original_text: payload.text || '',
-          language: payload.language || 'english',
-          animation_data: [],
-          available_vocabulary: [],
-          missing_vocabulary: [],
-          status: 'network_error',
+          status: 'error',
+          transcript: '',
+          tokens: null,
+          gloss_mode: null,
+          message: err?.name === 'AbortError'
+            ? 'Speech service timed out.'
+            : `Speech service unreachable at ${API_BASE_URL} (${err?.message || 'network error'}).`,
         };
-      }
-    },
-
-    /**
-     * POST /api/v1/bridge/text-to-sign
-     * Converts typed text to grammatical ISL Gloss and 3D avatar animation keypoints.
-     */
-    textToSign: async (payload: {
-      text: string;
-      language?: string;
-      sessionId?: string;
-    }): Promise<SpeechToSignApiResponse> => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/bridge/text-to-sign`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: payload.text,
-            language: payload.language || 'english',
-            session_id: payload.sessionId,
-          }),
-        });
-
-        if (!res.ok) {
-          throw new Error(`Server returned status ${res.status}`);
-        }
-        return await res.json();
-      } catch (err: any) {
-        console.warn('[Bridge API] textToSign error:', err.message);
-        return {
-          success: false,
-          gloss_sequence: [],
-          original_text: payload.text,
-          language: payload.language || 'english',
-          animation_data: [],
-          available_vocabulary: [],
-          missing_vocabulary: [],
-          status: 'network_error',
-        };
+      } finally {
+        clearTimeout(timeoutId);
       }
     },
 
     /**
      * POST /api/v1/bridge/sign-to-text
-     * Sends camera frames or landmark sequences to EchoSign gesture recognition pipeline.
+     * Sign Kit recognizer: MediaPipe hand landmarks + KNN over real ISL reference poses
+     * (letters A–Z, numbers 0–9). Translation to gloss lives in src/signkit/translator.ts.
      */
-    signToText: async (payload: {
-      videoFrame?: string;
-      landmarks?: number[][];
-      language?: string;
-      sessionId?: string;
-    }): Promise<SignToTextApiResponse> => {
+    signToText: async (payload: { image: string; mode?: 'auto' | 'letters' | 'numbers' }): Promise<SignKitRecognition> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
         const res = await fetch(`${API_BASE_URL}/bridge/sign-to-text`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            video_frame: payload.videoFrame,
-            landmarks: payload.landmarks,
-            language: payload.language || 'english',
-            session_id: payload.sessionId,
-          }),
+          body: JSON.stringify({ image: payload.image, mode: payload.mode || 'auto' }),
+          signal: controller.signal,
         });
-
-        if (!res.ok) {
-          throw new Error(`Server returned status ${res.status}`);
-        }
+        if (!res.ok) throw new Error(`Server returned status ${res.status}`);
         return await res.json();
       } catch (err: any) {
-        console.warn('[Bridge API] signToText error:', err.message);
         return {
           success: false,
           status: 'network_error',
-          gesture_sequence: [],
-          model_status: {
-            operational: false,
-            weights_found: false,
-            expected_features: 198,
-            vocabulary_size: 14,
-            supported_vocabulary: [],
-            message: `Sign recognition server error: ${err.message}`,
-          },
+          label: null,
+          confidence: 0,
+          hands: 0,
+          landmarks: [],
+          message: `Sign recognition server unreachable at ${API_BASE_URL} (${err?.message || 'network error'}).`,
         };
-      }
-    },
-
-    /**
-     * GET /api/v1/bridge/sign-capabilities
-     * Retrieves motion library statistics, vocabulary list, and model training status.
-     */
-    getSignCapabilities: async (): Promise<SignCapabilitiesResponse | null> => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/bridge/sign-capabilities`);
-        if (!res.ok) return null;
-        return await res.json();
-      } catch (err: any) {
-        return null;
+      } finally {
+        clearTimeout(timeoutId);
       }
     },
 

@@ -33,7 +33,7 @@ export const deviceService = {
     try {
       const { data, error } = await supabase
         .from('device_status')
-        .upsert(status, { onConflict: 'user_id' })
+        .upsert(status, { onConflict: 'user_id,device_name' })
         .select()
         .single();
 

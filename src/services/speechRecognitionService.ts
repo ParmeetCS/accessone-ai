@@ -30,12 +30,15 @@ export interface SpeechRecognitionEvent {
   error?: string;
 }
 
+export type RecognitionOwner = 'hearing' | 'bridge' | 'signkit';
+
 export interface StartListeningOptions {
+  /** Which module owns the microphone session. Listeners use this to ignore other modules' audio. */
+  owner?: RecognitionOwner;
   language?: string;
   sessionId?: string;
   continuous?: boolean;
   intervalMs?: number;
-  onEvent?: (event: SpeechRecognitionEvent) => void;
 }
 
 class SpeechRecognitionService {
@@ -49,7 +52,9 @@ class SpeechRecognitionService {
   private listeners: Set<(event: SpeechRecognitionEvent) => void> = new Set();
   private isProcessingChunk = false;
   private webMediaRecorder: any = null;
+  private webStream: any = null;
   private webAudioChunks: Blob[] = [];
+  private owner: RecognitionOwner | null = null;
 
   constructor() {
     this.configureAudioSession();
@@ -142,6 +147,13 @@ class SpeechRecognitionService {
   }
 
   /**
+   * Module that currently owns (or last owned) the microphone session.
+   */
+  getOwner(): RecognitionOwner | null {
+    return this.owner;
+  }
+
+  /**
    * Current language.
    */
   getLanguage(): string {
@@ -202,7 +214,15 @@ class SpeechRecognitionService {
         }
       }
 
-      // 2. Configure audio settings
+      // 2. If another module is mid-session, end it cleanly so its UI resets
+      //    (e.g. Hearing continuous captions interrupted by a Bridge recording).
+      if (this.state !== 'idle') {
+        this.clearSliceTimer();
+        this.setState('idle');
+      }
+      this.owner = options.owner || null;
+
+      // 3. Configure audio settings
       await this.configureAudioSession();
 
       this.currentLanguage = options.language || this.currentLanguage;
@@ -210,9 +230,6 @@ class SpeechRecognitionService {
       this.continuous = options.continuous ?? false;
       this.intervalMs = options.intervalMs || 4500;
 
-      if (options.onEvent) {
-        this.addListener(options.onEvent);
-      }
 
       // 3. Initialize and start recording
       if (Platform.OS === 'web') {
@@ -246,7 +263,7 @@ class SpeechRecognitionService {
         await this.stopNativeRecorder();
       }
 
-      this.recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+      this.recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY) as AudioRecorder;
       if (this.recorder) {
         await this.recorder.prepareToRecordAsync();
         this.recorder.record();
@@ -258,7 +275,10 @@ class SpeechRecognitionService {
   }
 
   private async startWebRecording(): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!this.webStream) {
+      this.webStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    const stream = this.webStream;
     this.webAudioChunks = [];
     this.webMediaRecorder = new (window as any).MediaRecorder(stream);
     this.webMediaRecorder.ondataavailable = (e: any) => {
@@ -446,7 +466,10 @@ class SpeechRecognitionService {
       if (Platform.OS === 'web') {
         return await this.extractWebAudioBase64();
       } else {
-        return await this.extractNativeAudioBase64();
+        const b64 = await this.extractNativeAudioBase64();
+        // Release the native recorder after each slice to avoid leaking native objects.
+        await this.stopNativeRecorder();
+        return b64;
       }
     } catch (e: any) {
       console.warn('[SpeechService] Extract audio base64 error:', e.message);
@@ -498,10 +521,14 @@ class SpeechRecognitionService {
 
   private async stopNativeRecorder(): Promise<void> {
     if (this.recorder) {
-      try {
-        await this.recorder.stop();
-      } catch {}
+      const rec: any = this.recorder;
       this.recorder = null;
+      try {
+        if (rec.isRecording) await rec.stop();
+      } catch {}
+      try {
+        rec.release?.();
+      } catch {}
     }
   }
 
@@ -525,6 +552,12 @@ class SpeechRecognitionService {
           this.webMediaRecorder.stop();
         } catch {}
         this.webMediaRecorder = null;
+      }
+      if (this.webStream) {
+        try {
+          this.webStream.getTracks().forEach((t: any) => t.stop());
+        } catch {}
+        this.webStream = null;
       }
     } else {
       await this.stopNativeRecorder();

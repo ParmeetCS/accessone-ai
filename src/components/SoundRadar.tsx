@@ -131,14 +131,18 @@ const styles = StyleSheet.create({
   headerRow: {
     width: '100%',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    rowGap: 2,
+    columnGap: 6,
     marginBottom: 6,
   },
   titleWithIcon: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexShrink: 1,
   },
   title: {
     fontWeight: '700',

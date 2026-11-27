@@ -7,6 +7,8 @@ import { profilesService, Profile, ProfileUpdate, UserPreferences } from '../ser
 import { activityService, ActivityLog } from '../services/supabase/activity';
 import { emergencyService, EmergencyContact } from '../services/supabase/emergency';
 import { getDeviceTelemetry, DeviceTelemetryData } from '../services/deviceTelemetry';
+import { onboardingService, OnboardingPayload } from '../services/supabase/onboarding';
+import type { DisabilityType } from '../types/database';
 
 export type SensoryProfileType = 'vision' | 'hearing' | 'dual' | 'cognitive';
 export type HapticIntensityType = 'light' | 'medium' | 'heavy';
@@ -17,6 +19,8 @@ interface UserState {
   user: User | null;
   isAuthenticated: boolean;
   isAuthLoading: boolean;
+  /** True once the stored session has been checked at app start. */
+  isAuthReady: boolean;
   authError: string | null;
   isAuthModalVisible: boolean;
   openAuthModal: () => void;
@@ -67,6 +71,11 @@ interface UserState {
   telemetry: DeviceTelemetryData;
   isRefreshingDashboard: boolean;
 
+  // Onboarding / disability profile
+  refreshProfile: () => Promise<void>;
+  completeOnboarding: (payload: OnboardingPayload) => Promise<{ success: boolean; error?: string }>;
+  setDisabilities: (disabilities: DisabilityType[]) => Promise<{ success: boolean; error?: string }>;
+
   // Actions
   initializeAuth: () => Promise<void>;
   refreshDashboardData: () => Promise<void>;
@@ -106,6 +115,7 @@ export const useUserStore = create<UserState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isAuthLoading: true,
+  isAuthReady: false,
   authError: null,
   isAuthModalVisible: false,
   openAuthModal: () => set({ isAuthModalVisible: true }),
@@ -254,11 +264,10 @@ export const useUserStore = create<UserState>((set, get) => ({
           user: null,
           isAuthenticated: false,
           isAuthLoading: false,
+          isAuthReady: true,
         });
-        await get().loadDeviceTelemetry();
-        return;
-      }
-
+        get().loadDeviceTelemetry();
+      } else {
       const user = session.user;
       const { data: profile } = await profilesService.ensureProfile(
         user.id,
@@ -291,9 +300,11 @@ export const useUserStore = create<UserState>((set, get) => ({
 
       // Load dashboard data in background
       get().refreshDashboardData();
+      }
     } catch {
       set({ isAuthLoading: false });
     }
+    set({ isAuthReady: true });
 
     // Subscribe to ongoing auth state transitions
     authService.onAuthStateChange(async (event, session) => {
@@ -395,6 +406,31 @@ export const useUserStore = create<UserState>((set, get) => ({
       get().loadEmergencySummary(),
     ]);
     set({ isRefreshingDashboard: false });
+  },
+
+  refreshProfile: async () => {
+    const user = get().user;
+    if (!user?.id) return;
+    const { data } = await profilesService.getProfile(user.id);
+    if (data) set({ profile: data });
+  },
+
+  completeOnboarding: async (payload) => {
+    const { error } = await onboardingService.complete(payload);
+    if (error) return { success: false, error };
+    await get().refreshProfile();
+    get().refreshDashboardData();
+    return { success: true };
+  },
+
+  setDisabilities: async (disabilities) => {
+    const user = get().user;
+    if (!user?.id) return { success: false, error: 'Not signed in.' };
+    if (!disabilities.length) return { success: false, error: 'Select at least one disability.' };
+    const { error } = await onboardingService.updateDisabilities(user.id, disabilities);
+    if (error) return { success: false, error };
+    await get().refreshProfile();
+    return { success: true };
   },
 
   // 6. User Sign In

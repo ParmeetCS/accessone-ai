@@ -2,169 +2,90 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Accessibility, Contrast, ShieldAlert, Sparkles } from 'lucide-react-native';
+import { Accessibility, Contrast, ShieldAlert } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useUserStore } from '../store/userStore';
 
 export const PersistentHeader: React.FC = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { colors, fontScale, scaleFont, isHighContrast, toggleHighContrast, cycleFontScale } = useAppTheme();
+  const displayName = useUserStore((s) => s.displayName);
+  const firstName = (displayName || 'there').split(' ')[0];
+
+  const stepBtn = (label: string, active: boolean, onPress: () => void, a11y: string, hint: string) => (
+    <TouchableOpacity
+      style={[styles.stepBtn, active && { backgroundColor: colors.primary }]}
+      onPress={onPress}
+      accessibilityLabel={a11y}
+      accessibilityHint={hint}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
+    >
+      <Text style={[styles.stepText, { color: active ? colors.onPrimary : colors.text }]}>{label}</Text>
+    </TouchableOpacity>
+  );
 
   return (
     <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.border,
-          paddingTop: Math.max(insets.top, 12),
-        },
-      ]}
-      accessible={true}
+      style={[styles.container, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, 12) }]}
+      accessible={false}
       accessibilityRole="header"
     >
-      <View style={styles.contentRow}>
-        {/* Brand / Logo */}
+      <View style={styles.row}>
+        {/* Brand button + greeting */}
         <TouchableOpacity
-          style={styles.logoGroup}
+          style={styles.left}
           onPress={() => navigation.navigate('Dashboard')}
-          accessibilityLabel="AccessOne Clinical AI home"
+          accessibilityLabel={`AccessOne AI home. Hello, ${firstName}`}
           accessibilityHint="Navigates to main dashboard"
           accessibilityRole="button"
           activeOpacity={0.7}
         >
-          <View style={[styles.logoIconBox, { backgroundColor: colors.primary }]}>
-            <Accessibility size={20} color={colors.onPrimary} strokeWidth={2.5} />
+          <View style={[styles.squareBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Accessibility size={19} color={colors.text} strokeWidth={2.2} />
           </View>
-          <View style={styles.logoTextBox}>
-            <View style={styles.brandTitleRow}>
-              <Text style={[styles.brandTitle, { color: colors.text, fontSize: scaleFont(17) }]}>
-                AccessOne
-              </Text>
-              <Sparkles size={12} color={colors.primary} style={styles.sparkleIcon} />
-            </View>
-            <Text
-              style={[
-                styles.brandSubtitle,
-                { color: colors.textMuted, fontSize: scaleFont(10) },
-              ]}
-            >
-              CLINICAL AI
+          <View style={styles.greeting}>
+            <Text style={[styles.hello, { color: colors.text, fontSize: scaleFont(18) }]} numberOfLines={1}>
+              Hello, {firstName}
+            </Text>
+            <Text style={[styles.brand, { color: colors.textMuted, fontSize: scaleFont(11) }]} numberOfLines={1}>
+              AccessOne AI
             </Text>
           </View>
         </TouchableOpacity>
 
-        {/* Right Action Tools: Font Scale, Contrast, SOS */}
-        <View style={styles.rightActions}>
-          {/* Font Scale Stepper */}
-          <View
-            style={[
-              styles.fontControlGroup,
-              { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border },
-            ]}
-            accessibilityRole="toolbar"
-            accessibilityLabel="Text size controls"
-          >
-            <TouchableOpacity
-              style={[
-                styles.fontMiniBtn,
-                fontScale === 'sm' && { backgroundColor: colors.primary },
-              ]}
-              onPress={() => cycleFontScale('down')}
-              accessibilityLabel="Decrease text size"
-              accessibilityHint="Scales font smaller across the app"
-              accessibilityRole="button"
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-            >
-              <Text
-                style={[
-                  styles.fontBtnText,
-                  { color: fontScale === 'sm' ? colors.onPrimary : colors.text },
-                ]}
-              >
-                A-
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.fontMiniBtn,
-                fontScale === 'std' && { backgroundColor: colors.primary },
-              ]}
-              onPress={() => cycleFontScale('std')}
-              accessibilityLabel="Standard text size"
-              accessibilityHint="Resets text size to standard"
-              accessibilityRole="button"
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-            >
-              <Text
-                style={[
-                  styles.fontBtnText,
-                  { color: fontScale === 'std' ? colors.onPrimary : colors.text, fontWeight: '700' },
-                ]}
-              >
-                Std
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.fontMiniBtn,
-                (fontScale === 'lg' || fontScale === 'xl') && { backgroundColor: colors.primary },
-              ]}
-              onPress={() => cycleFontScale('up')}
-              accessibilityLabel="Increase text size"
-              accessibilityHint="Scales font larger across the app"
-              accessibilityRole="button"
-              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-            >
-              <Text
-                style={[
-                  styles.fontBtnText,
-                  {
-                    color: fontScale === 'lg' || fontScale === 'xl' ? colors.onPrimary : colors.text,
-                  },
-                ]}
-              >
-                A+
-              </Text>
-            </TouchableOpacity>
+        {/* Right pill: text size, contrast, SOS */}
+        <View style={[styles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.stepper} accessibilityRole="toolbar" accessibilityLabel="Text size controls">
+            {stepBtn('A-', fontScale === 'sm', () => cycleFontScale('down'), 'Decrease text size', 'Scales font smaller across the app')}
+            {stepBtn('Std', fontScale === 'std', () => cycleFontScale('std'), 'Standard text size', 'Resets text size to standard')}
+            {stepBtn('A+', fontScale === 'lg' || fontScale === 'xl', () => cycleFontScale('up'), 'Increase text size', 'Scales font larger across the app')}
           </View>
 
-          {/* Contrast Toggle */}
           <TouchableOpacity
-            style={[
-              styles.actionIconButton,
-              {
-                backgroundColor: isHighContrast ? colors.primary : colors.surfaceContainerLow,
-                borderColor: colors.border,
-              },
-            ]}
+            style={[styles.iconBtn, { backgroundColor: isHighContrast ? colors.primary : colors.surfaceContainerLow }]}
             onPress={toggleHighContrast}
             accessibilityLabel={`Toggle High Contrast Mode. Currently ${isHighContrast ? 'enabled' : 'disabled'}`}
-            accessibilityHint="Switches between clinical light and maximum contrast black themes"
+            accessibilityHint="Switches between light and maximum contrast black themes"
             accessibilityRole="switch"
             accessibilityState={{ checked: isHighContrast }}
             activeOpacity={0.75}
           >
-            <Contrast
-              size={18}
-              color={isHighContrast ? colors.onPrimary : colors.text}
-              strokeWidth={2.2}
-            />
+            <Contrast size={17} color={isHighContrast ? colors.onPrimary : colors.text} strokeWidth={2.2} />
           </TouchableOpacity>
 
-          {/* Quick SOS Shortcut Button */}
           <TouchableOpacity
-            style={[styles.sosShortcutBtn, { backgroundColor: colors.sos }]}
+            style={[styles.sosBtn, { backgroundColor: colors.sos }]}
             onPress={() => navigation.navigate('Safety')}
             accessibilityLabel="Emergency SOS Assistance shortcut"
             accessibilityHint="Immediately opens the Safety Assist emergency dispatch hub"
             accessibilityRole="button"
             activeOpacity={0.85}
           >
-            <ShieldAlert size={16} color={colors.onSos} strokeWidth={2.5} />
-            <Text style={[styles.sosBtnText, { color: colors.onSos }]}>SOS</Text>
+            <ShieldAlert size={15} color={colors.onSos} strokeWidth={2.5} />
+            <Text style={[styles.sosText, { color: colors.onSos }]}>SOS</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -174,111 +95,78 @@ export const PersistentHeader: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingBottom: 10,
     paddingHorizontal: 16,
+    paddingBottom: 10,
     zIndex: 100,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 3,
   },
-  contentRow: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 48,
+    gap: 10,
+    minHeight: 50,
   },
-  logoGroup: {
+  left: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     minHeight: 48,
-    paddingRight: 6,
   },
-  logoIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+  squareBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    shadowColor: '#14141E',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  logoTextBox: {
-    justifyContent: 'center',
-  },
-  brandTitleRow: {
+  greeting: { flexShrink: 1, minWidth: 0 },
+  hello: { fontWeight: '600', letterSpacing: -0.3 },
+  brand: { fontWeight: '500', marginTop: 1 },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    padding: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    shadowColor: '#14141E',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  brandTitle: {
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  sparkleIcon: {
-    marginTop: -2,
-  },
-  brandSubtitle: {
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    marginTop: 1,
-  },
-  rightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  fontControlGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 2,
-    height: 38,
-  },
-  fontMiniBtn: {
-    paddingHorizontal: 7,
-    height: 32,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
+  stepper: { flexDirection: 'row', alignItems: 'center' },
+  stepBtn: {
     minWidth: 28,
-  },
-  fontBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  actionIconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    height: 36,
+    paddingHorizontal: 5,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sosShortcutBtn: {
+  stepText: { fontSize: 12, fontWeight: '700' },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sosBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    height: 38,
-    borderRadius: 8,
-    justifyContent: 'center',
-    shadowColor: '#DC2626',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 3,
+    gap: 3,
+    height: 36,
+    paddingHorizontal: 9,
+    borderRadius: 11,
   },
-  sosBtnText: {
-    fontWeight: '800',
-    fontSize: 13,
-    letterSpacing: 0.5,
-  },
+  sosText: { fontWeight: '800', fontSize: 12, letterSpacing: 0.4 },
 });

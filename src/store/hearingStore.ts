@@ -67,6 +67,8 @@ interface HearingState {
 export const useHearingStore = create<HearingState>((set, get) => {
   // Listen to centralized speech recognition events
   speechRecognitionService.addListener((event: SpeechRecognitionEvent) => {
+    // Ignore microphone sessions owned by other modules (e.g. Bridge voice input).
+    if (speechRecognitionService.getOwner() !== 'hearing') return;
     switch (event.type) {
       case 'state_change':
         if (event.state) {
@@ -186,6 +188,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
       }
 
       const started = await speechRecognitionService.startListening({
+        owner: 'hearing',
         language: get().selectedLanguage,
         sessionId: sessionId || undefined,
         continuous: true,

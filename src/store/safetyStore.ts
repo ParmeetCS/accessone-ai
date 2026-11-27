@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import * as Location from 'expo-location';
 import * as Haptics from '../utils/haptics';
+import { useUserStore } from './userStore';
+import { emergencyService } from '../services/supabase/emergency';
+import { activityService } from '../services/supabase/activity';
 
 export interface EmergencyContact {
   id: string;
@@ -40,6 +43,7 @@ interface SafetyState {
   dispatchProfile: DispatchProfile;
 
   fetchCurrentLocation: () => Promise<void>;
+  loadContacts: () => Promise<void>;
   startHold: () => void;
   updateHoldProgress: (progress: number) => void;
   triggerSos: (category?: string) => void;
@@ -55,7 +59,7 @@ const DEFAULT_PROFILE: DispatchProfile = {
   allergies: ['Penicillin (Moderate Anaphylaxis)', 'Sulfa Drugs'],
   conditions: ['Low Vision (Acuity 20/200)', 'Bilateral Moderate Hearing Loss'],
   emergencyNotes: 'Communicates via AccessOne Dual-Channel Speech Synthesis and ASL. Carries rapid-acting inhaler.',
-  cadIntegration: 'Direct 911 PSAP Digital Payload v4.2',
+  cadIntegration: 'Contacts alert (not connected to 112/911 dispatch)',
 };
 
 const DEFAULT_CONTACTS: EmergencyContact[] = [
@@ -113,15 +117,53 @@ export const useSafetyStore = create<SafetyState>((set, get) => ({
             longitude: loc.coords.longitude,
             address: 'Verified GPS Coords Pin',
             accuracyMeters: Math.round(loc.coords.accuracy || 2),
-            facilityName: 'St. Jude Medical Center, San Francisco, CA',
+            facilityName: 'Current GPS Location',
           },
           locationLoading: false,
         });
+        // Resolve a human-readable address (best effort; may be unavailable offline).
+        try {
+          const [place] = await Location.reverseGeocodeAsync({
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+          });
+          if (place) {
+            const street = [place.name, place.street].filter(Boolean).join(', ');
+            const area = [place.city || place.subregion, place.region, place.country].filter(Boolean).join(', ');
+            const current = get().location;
+            if (current) {
+              set({
+                location: {
+                  ...current,
+                  address: street || current.address,
+                  facilityName: area || current.facilityName,
+                },
+              });
+            }
+          }
+        } catch {}
       } else {
         set({ locationLoading: false });
       }
     } catch {
       set({ locationLoading: false });
+    }
+  },
+
+  loadContacts: async () => {
+    const user = useUserStore.getState().user;
+    if (!user?.id) return; // Signed-out users keep the demo contacts.
+    const { data } = await emergencyService.getContacts(user.id);
+    if (data && data.length > 0) {
+      set({
+        contacts: data.map((c) => ({
+          id: c.id,
+          name: c.name,
+          relation: c.relationship,
+          phone: c.phone,
+          status: 'linked' as const,
+        })),
+      });
     }
   },
 
@@ -156,6 +198,32 @@ export const useSafetyStore = create<SafetyState>((set, get) => ({
       activeDistressType: category,
       contacts: get().contacts.map((c) => ({ ...c, status: 'alerted' })),
     });
+
+    // Persist the SOS event to Supabase (signed-in users only).
+    const user = useUserStore.getState().user;
+    const loc = get().location;
+    if (user?.id && loc) {
+      emergencyService
+        .triggerSos({
+          user_id: user.id,
+          latitude: Number(loc.latitude.toFixed(7)),
+          longitude: Number(loc.longitude.toFixed(7)),
+          status: 'dispatched',
+          contacts_notified: get().contacts.length,
+        })
+        .then(({ error }) => {
+          if (error) console.warn('[Safety] SOS event not saved:', error.message);
+        });
+      activityService
+        .logActivity({
+          user_id: user.id,
+          activity_type: 'safety',
+          title: 'SOS Triggered',
+          description: `${category} at ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`,
+          metadata: { category, accuracy_m: loc.accuracyMeters },
+        })
+        .catch(() => {});
+    }
   },
 
   cancelSos: () => {

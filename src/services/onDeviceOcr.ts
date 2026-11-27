@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 
 export interface OnDeviceOcrResult {
   text: string;
@@ -24,6 +25,12 @@ let cachedModule: {
 const getNativeModule = () => {
   if (cachedModule !== undefined) return cachedModule;
   if (Platform.OS === 'web') {
+    cachedModule = null;
+    return cachedModule;
+  }
+  // Expo Go does not include ML Kit: check for the native module first so requiring
+  // the JS package never throws (which shows as a red error in Expo Go).
+  if (!requireOptionalNativeModule('ExpoMlkitOcr')) {
     cachedModule = null;
     return cachedModule;
   }

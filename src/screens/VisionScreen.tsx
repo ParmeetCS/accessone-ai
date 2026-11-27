@@ -36,6 +36,7 @@ import {
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useVisionStore, VisionMode } from '../store/visionStore';
+import { WalkingGuide } from '../components/vision/WalkingGuide';
 import { useUserStore } from '../store/userStore';
 
 export const VisionScreen: React.FC = () => {
@@ -80,33 +81,67 @@ export const VisionScreen: React.FC = () => {
     }
   }, []);
 
+  // Capture size: ~1080p is plenty for OCR and much faster to capture and upload
+  // than full-resolution photos (the backend upright-rotates via EXIF).
+  const [pictureSize, setPictureSize] = useState<string | undefined>(undefined);
+  // Describe Surroundings has two sub-modes: one-off snapshots and continuous Walking guidance.
+  const [describeSubMode, setDescribeSubMode] = useState<'snapshot' | 'walking'>('snapshot');
+  const isWalking = currentMode === 'describe' && describeSubMode === 'walking';
+  const onCameraReady = async () => {
+    try {
+      const sizes: string[] = (await (cameraRef.current as any)?.getAvailablePictureSizesAsync?.()) || [];
+      const parsed = sizes
+        .map((size) => {
+          const [w, h] = size.split('x').map(Number);
+          return { size, w, h, short: Math.min(w, h) };
+        })
+        .filter((s) => s.w > 0 && s.h > 0)
+        .sort((a, b) => a.w * a.h - b.w * b.h);
+      const pick = parsed.find((s) => s.short >= 1080) || parsed[parsed.length - 1];
+      if (pick) setPictureSize(pick.size);
+    } catch {}
+  };
+
+  const capturePhoto = async () => {
+    const mode = useVisionStore.getState().currentMode;
+    return cameraRef.current?.takePictureAsync({
+      base64: true,
+      quality: mode === 'ocr' ? 0.8 : 0.55,
+      skipProcessing: true,
+      shutterSound: false,
+    } as any);
+  };
+
   // Live Auto-Capture Loop when Live Mode is active.
-  // Sequential: waits for the previous analysis to finish completely before
-  // taking the next photo (no fixed-cadence skips, no overlapping requests).
+  // Strictly sequential: take a photo -> analyse -> speak the result COMPLETELY ->
+  // only then take the next photo. Nothing piles up or talks over itself.
   useEffect(() => {
-    if (!isLive || !isFocused || !permission?.granted) return;
+    if (!isLive || isWalking || !isFocused || !permission?.granted) return;
 
     let cancelled = false;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     const captureLoop = async () => {
       while (!cancelled) {
-        if (cameraRef.current && !useVisionStore.getState().isScanning) {
-          try {
-            const mode = useVisionStore.getState().currentMode;
-            const photo = await cameraRef.current.takePictureAsync({
-              base64: true,
-              quality: mode === 'ocr' ? 0.9 : 0.6,
-              skipProcessing: mode !== 'ocr',
-            });
-            if (photo?.base64) {
-              await analyzeImageBase64(photo.base64, photo.uri);
-            }
-          } catch (e) {
-            console.warn('[Live Auto-Capture] Frame capture skipped:', e);
-          }
+        const state = useVisionStore.getState();
+        if (!cameraRef.current || state.isScanning || state.isSpeaking) {
+          await wait(250);
+          continue;
         }
-        // Brief pause, then capture again — analyzeImageBase64 guards against overlap
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        try {
+          const photo = await capturePhoto();
+          if (cancelled) break;
+          if (photo?.base64) {
+            await analyzeImageBase64(photo.base64, photo.uri);
+          }
+        } catch (e) {
+          console.warn('[Live Auto-Capture] Frame capture skipped:', e);
+        }
+        // Wait until the description has been spoken completely.
+        while (!cancelled && (useVisionStore.getState().isSpeaking || useVisionStore.getState().isScanning)) {
+          await wait(200);
+        }
+        await wait(700); // short breather before the next look
       }
     };
 
@@ -115,7 +150,7 @@ export const VisionScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [isLive, isFocused, permission?.granted]);
+  }, [isLive, isWalking, isFocused, permission?.granted]);
 
   // Capture from live camera
   const handleCaptureAndAnalyze = async () => {
@@ -126,12 +161,7 @@ export const VisionScreen: React.FC = () => {
     }
 
     try {
-      const mode = useVisionStore.getState().currentMode;
-      const photo = await cameraRef.current.takePictureAsync({
-        base64: true,
-        quality: mode === 'ocr' ? 0.9 : 0.7,
-        skipProcessing: mode !== 'ocr',
-      });
+      const photo = await capturePhoto();
 
       if (photo?.base64) {
         await analyzeImageBase64(photo.base64, photo.uri);
@@ -149,7 +179,7 @@ export const VisionScreen: React.FC = () => {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: false,
-        quality: 0.8,
+        quality: 0.6,
         base64: true,
       });
 
@@ -316,8 +346,39 @@ export const VisionScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
+      {/* Describe Surroundings sub-modes */}
+      {currentMode === 'describe' && (
+        <View style={[styles.subModeBar, { backgroundColor: colors.surface, borderColor: colors.border }]} accessibilityRole="tablist">
+          {([
+            { id: 'snapshot', label: 'Describe Scene' },
+            { id: 'walking', label: 'Walking Mode' },
+          ] as const).map((opt) => {
+            const selected = describeSubMode === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                style={[styles.subModeBtn, selected && { backgroundColor: colors.primary }]}
+                onPress={() => {
+                  if (opt.id === 'walking' && isLive) toggleLive();
+                  setDescribeSubMode(opt.id);
+                }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={opt.id === 'walking' ? 'Walking mode: continuous obstacle guidance while you walk' : 'Describe scene: one short description per photo'}
+              >
+                <Text style={{ color: selected ? colors.onPrimary : colors.text, fontWeight: '700', fontSize: scaleFont(13) }}>{opt.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+
+      {isWalking ? (
+        <WalkingGuide active={isWalking && isFocused} />
+      ) : (
+      <>
       {/* 3. Live Camera Viewfinder & HUD */}
-      <View style={[styles.viewfinderCard, { borderColor: colors.primary }]}>
+      <View style={[styles.viewfinderCard, { borderColor: colors.border }]}>
         {permission?.granted && isFocused ? (
           <View style={StyleSheet.absoluteFill}>
             <CameraView
@@ -325,6 +386,9 @@ export const VisionScreen: React.FC = () => {
               style={StyleSheet.absoluteFill}
               enableTorch={torchOn}
               facing={cameraFacing}
+              pictureSize={pictureSize}
+              onCameraReady={onCameraReady}
+              animateShutter={false}
             />
             {/* Top HUD Indicators & Bounding Target Overlay */}
             <View style={[StyleSheet.absoluteFill, { justifyContent: 'space-between', padding: 12 }]} pointerEvents="box-none">
@@ -681,6 +745,8 @@ export const VisionScreen: React.FC = () => {
           </Text>
         </View>
       )}
+      </>
+      )}
     </ScrollView>
   );
 };
@@ -714,7 +780,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 10,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
   speedLabelRow: {
@@ -753,10 +819,24 @@ const styles = StyleSheet.create({
   contrastBtnText: {
     fontWeight: '600',
   },
+  subModeBar: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 4,
+    gap: 4,
+  },
+  subModeBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   viewfinderCard: {
     height: 250,
-    borderRadius: 16,
-    borderWidth: 2,
+    borderRadius: 22,
+    borderWidth: 1,
     overflow: 'hidden',
     backgroundColor: '#0F172A',
   },
@@ -781,7 +861,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 16,
   },
   hudPillText: {
     color: '#FFFFFF',
@@ -804,7 +884,7 @@ const styles = StyleSheet.create({
     flex: 1,
     marginVertical: 10,
     marginHorizontal: 16,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 2,
     justifyContent: 'space-between',
     padding: 10,
@@ -891,7 +971,7 @@ const styles = StyleSheet.create({
   auxControlBtn: {
     flex: 1,
     minHeight: 52,
-    borderRadius: 12,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -905,7 +985,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
@@ -975,13 +1055,13 @@ const styles = StyleSheet.create({
   verifiedBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 12,
+    borderRadius: 16,
   },
   verifiedText: {
     fontWeight: '700',
   },
   audioPlaybackBar: {
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 12,
     gap: 10,
     borderWidth: StyleSheet.hairlineWidth,
@@ -1009,7 +1089,7 @@ const styles = StyleSheet.create({
   readAloudMainBtn: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 10,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1021,12 +1101,12 @@ const styles = StyleSheet.create({
   playbackControlBtn: {
     width: 44,
     height: 44,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   transcriptionBox: {
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 12,
     gap: 8,
     borderWidth: StyleSheet.hairlineWidth,
@@ -1057,7 +1137,7 @@ const styles = StyleSheet.create({
   safetyWarningBox: {
     flexDirection: 'row',
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 10,
     alignItems: 'flex-start',
@@ -1080,14 +1160,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   surroundText: {
     flex: 1,
     lineHeight: 16,
   },
   emptyCard: {
-    borderRadius: 16,
+    borderRadius: 20,
     padding: 24,
     alignItems: 'center',
     justifyContent: 'center',
