@@ -18,7 +18,6 @@ import {
   Contrast,
   Volume2,
   Vibrate,
-  ShieldAlert,
   CheckCircle2,
   User,
   LogOut,
@@ -50,8 +49,6 @@ export const ProfileScreen: React.FC = () => {
   const ttsVoice = useUserStore((s) => s.ttsVoice);
   const hapticIntensity = useUserStore((s) => s.hapticIntensity);
   const setHapticIntensity = useUserStore((s) => s.setHapticIntensity);
-  const sosCountdownSeconds = useUserStore((s) => s.sosCountdownSeconds);
-  const setSosCountdownSeconds = useUserStore((s) => s.setSosCountdownSeconds);
   const reduceMotion = useUserStore((s) => s.reduceMotion);
   const toggleReduceMotion = useUserStore((s) => s.toggleReduceMotion);
 
@@ -392,7 +389,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
 
         <Text style={[styles.settingDesc, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
-          Configures the vocal speed for Vision OCR readouts, Bridge communication, and medical alerts.
+          Configures the vocal speed for Vision readouts and Sign Bridge vocalization.
         </Text>
 
         <View style={styles.speedButtonsRow}>
@@ -469,52 +466,10 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* 6. Sensory Haptics & SOS Trigger Settings */}
+      {/* 6. Sensory Haptics Feedback */}
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={styles.cardHeaderRow}>
-          <View style={styles.settingIconGroup}>
-            <ShieldAlert size={18} color={colors.sos} />
-            <Text style={[styles.cardHeading, { color: colors.text, fontSize: scaleFont(15) }]}>
-              Safety Assist SOS Hold Duration
-            </Text>
-          </View>
-        </View>
-
-        <Text style={[styles.settingDesc, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
-          How long the SOS button must be held before the alert is sent to your emergency contacts.
-        </Text>
-
-        <View style={styles.speedButtonsRow}>
-          {[2, 3, 5].map((sec) => (
-            <TouchableOpacity
-              key={sec}
-              style={[
-                styles.speedSelectBtn,
-                sosCountdownSeconds === sec
-                  ? { backgroundColor: colors.sos }
-                  : { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border },
-              ]}
-              onPress={() => setSosCountdownSeconds(sec)}
-              accessibilityLabel={`Set SOS hold trigger time to ${sec} seconds`}
-              accessibilityRole="button"
-            >
-              <Text
-                style={[
-                  styles.speedSelectBtnText,
-                  {
-                    color: sosCountdownSeconds === sec ? '#FFFFFF' : colors.text,
-                    fontWeight: sosCountdownSeconds === sec ? '700' : '500',
-                  },
-                ]}
-              >
-                {sec} Seconds
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
         {/* Haptic Intensity */}
-        <View style={[styles.contrastSwitchRow, { borderTopColor: colors.border, marginTop: 8 }]}>
+        <View style={[styles.contrastSwitchRow, { borderTopWidth: 0, paddingTop: 0 }]}>
           <View style={styles.switchLabelCol}>
             <View style={styles.switchTitleRow}>
               <Vibrate size={16} color={colors.primary} />

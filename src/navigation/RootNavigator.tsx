@@ -6,7 +6,6 @@ import {
   Eye,
   Ear,
   MessageSquare,
-  ShieldAlert,
   Settings,
 } from 'lucide-react-native';
 
@@ -14,7 +13,6 @@ import { HomeScreen } from '../screens/HomeScreen';
 import { VisionScreen } from '../screens/VisionScreen';
 import { HearingScreen } from '../screens/HearingScreen';
 import { BridgeScreen } from '../screens/BridgeScreen';
-import { SafetyScreen } from '../screens/SafetyScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 
 import { PersistentHeader } from '../components/PersistentHeader';
@@ -28,7 +26,6 @@ export type RootTabParamList = {
   Vision: undefined;
   Hearing: undefined;
   Bridge: undefined;
-  Safety: undefined;
   Settings: undefined;
 };
 
@@ -99,25 +96,13 @@ export const RootNavigator: React.FC = () => {
             component={BridgeScreen}
             options={{
               tabBarLabel: 'Bridge',
-              tabBarAccessibilityLabel: 'Bridge Communication tab, navigate to dual channel conversation and ASL',
+              tabBarAccessibilityLabel: 'Bridge Communication tab, navigate to Sign Language Bridge',
               tabBarIcon: ({ color, focused }) => (
                 <MessageSquare size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
               ),
             }}
           />
         )}
-
-        <Tab.Screen
-          name="Safety"
-          component={SafetyScreen}
-          options={{
-            tabBarLabel: 'Safety',
-            tabBarAccessibilityLabel: 'Safety Assist tab, navigate to emergency SOS and care circle',
-            tabBarIcon: ({ color, focused }) => (
-              <ShieldAlert size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
-            ),
-          }}
-        />
 
         <Tab.Screen
           name="Settings"

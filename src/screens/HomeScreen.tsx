@@ -14,19 +14,16 @@ import {
   Eye,
   Ear,
   MessageSquare,
-  ShieldAlert,
   Sliders,
   Cpu,
   BatteryCharging,
   Bluetooth,
   History,
   FileText,
-  AlertTriangle,
   ArrowRight,
   SunMedium,
   CheckCircle2,
   ChevronRight,
-  Activity,
   Wifi,
   Camera,
   Mic,
@@ -45,7 +42,6 @@ export const HomeScreen: React.FC = () => {
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const disabilities = useUserStore((s) => s.profile?.disabilities);
   const features = React.useMemo(() => featuresFor(disabilities), [disabilities]);
-  const careRingOnline = useUserStore((s) => s.careRingOnline);
   const sensoryProfile = useUserStore((s) => s.sensoryProfile);
   const speechRate = useUserStore((s) => s.speechRate);
   const hapticIntensity = useUserStore((s) => s.hapticIntensity);
@@ -53,8 +49,6 @@ export const HomeScreen: React.FC = () => {
   // Real Supabase and Device Telemetry Data
   const recentActivities = useUserStore((s) => s.recentActivities);
   const isLoadingActivities = useUserStore((s) => s.isLoadingActivities);
-  const emergencyContactsCount = useUserStore((s) => s.emergencyContactsCount);
-  const primaryContact = useUserStore((s) => s.primaryContact);
   const telemetry = useUserStore((s) => s.telemetry);
   const isRefreshingDashboard = useUserStore((s) => s.isRefreshingDashboard);
   const refreshDashboardData = useUserStore((s) => s.refreshDashboardData);
@@ -92,8 +86,6 @@ export const HomeScreen: React.FC = () => {
         return <Ear size={16} color={colors.secondary} />;
       case 'bridge':
         return <MessageSquare size={16} color={colors.primary} />;
-      case 'safety':
-        return <ShieldAlert size={16} color={colors.sos} />;
       case 'auth':
         return <ShieldCheck size={16} color={colors.primary} />;
       default:
@@ -262,50 +254,7 @@ export const HomeScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* 3. Care Ring Summary (Connected to Supabase Emergency Contacts) */}
-      <View
-        style={[
-          styles.careRingCapsule,
-          {
-            backgroundColor: emergencyContactsCount > 0 ? colors.surfaceContainer : colors.surfaceContainerLow,
-            borderColor: emergencyContactsCount > 0 ? colors.primaryFixedDim : colors.border,
-          },
-        ]}
-      >
-        <View style={styles.careRingLeft}>
-          <View
-            style={[
-              styles.careRingIconBox,
-              { backgroundColor: emergencyContactsCount > 0 ? colors.primary : colors.secondary },
-            ]}
-          >
-            <Activity size={18} color="#FFFFFF" strokeWidth={2.5} />
-          </View>
-          <View style={styles.careRingTextCol}>
-            <Text style={[styles.careRingTitle, { color: colors.text, fontSize: scaleFont(13) }]}>
-              {emergencyContactsCount > 0 ? 'Care Ring Connected' : 'Care Ring Standby'}
-            </Text>
-            <Text style={[styles.careRingDesc, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
-              {emergencyContactsCount > 0
-                ? primaryContact
-                  ? `${primaryContact.name} (${primaryContact.relationship}) linked`
-                  : `${emergencyContactsCount} Emergency Contact${emergencyContactsCount > 1 ? 's' : ''} configured`
-                : 'No emergency contacts registered yet'}
-            </Text>
-          </View>
-        </View>
-        <TouchableOpacity
-          style={[styles.sosHubBtn, { backgroundColor: colors.sos }]}
-          onPress={() => navigation.navigate('Safety')}
-          accessibilityLabel="SOS Hub quick launch"
-          accessibilityHint="Navigates to emergency response center"
-          accessibilityRole="button"
-        >
-          <Text style={[styles.sosHubText, { color: colors.onSos }]}>SOS Hub</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* 4. Module cards — only those relevant to the user's disabilities */}
+      {/* 3. Module cards — only those relevant to the user's disabilities */}
       <View style={styles.cardsStack}>
         {/* Module 1: Vision Assist */}
         {features.has('vision') && (
@@ -440,97 +389,46 @@ export const HomeScreen: React.FC = () => {
               </View>
               <View>
                 <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(17) }]}>
-                  Bridge Comm
+                  Sign Bridge
                 </Text>
                 <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
-                  Dual-Channel Dialogue
+                  Voice ↔ Sign & Text → Sign
                 </Text>
               </View>
             </View>
             <View style={[styles.readyPill, { backgroundColor: colors.primaryFixed }]}>
               <View style={[styles.readyDot, { backgroundColor: colors.primary }]} />
               <Text style={[styles.readyText, { color: colors.onPrimaryFixed, fontSize: scaleFont(11) }]}>
-                Voice Engine Ready
+                Sign Kit Ready
               </Text>
             </View>
           </View>
 
           <View style={[styles.dialogueSnippet, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
             <Text style={[styles.snippetText, { color: colors.text, fontSize: scaleFont(13) }]}>
-              Two-way accessible dialogue between deaf/hard-of-hearing patients and healthcare providers.
+              Real-time Voice-to-Sign, Sign-to-Voice camera recognition, and Text-to-Sign 3D ISL translation.
             </Text>
           </View>
 
           <Text style={[styles.cardDesc, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-            Translates typed speech into neural audio and transcribes spoken responses in real time.
+            Converts speech and text into 3D Indian Sign Language animations and translates signed gestures into spoken voice.
           </Text>
 
           <TouchableOpacity
             style={[styles.launchBtn, { backgroundColor: colors.primary }]}
             onPress={() => navigation.navigate('Bridge')}
-            accessibilityLabel="Open Bridge Dialogue module"
-            accessibilityHint="Opens dual-channel chat, voice synthesis and ASL visual translation"
+            accessibilityLabel="Open Sign Bridge module"
+            accessibilityHint="Opens Voice to Sign, Sign to Voice, and Text to Sign translator"
             accessibilityRole="button"
           >
             <MessageSquare size={18} color={colors.onPrimary} />
             <Text style={[styles.launchBtnText, { color: colors.onPrimary, fontSize: scaleFont(14) }]}>
-              Open Bridge Dialogue
+              Open Sign Bridge
             </Text>
             <ArrowRight size={16} color={colors.onPrimary} />
           </TouchableOpacity>
         </View>
         )}
-
-        {/* Module 4: Safety Assist */}
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.cardHeader}>
-            <View style={styles.cardHeaderLeft}>
-              <View style={[styles.moduleIconBox, { backgroundColor: colors.sos }]}>
-                <ShieldAlert size={22} color={colors.onSos} />
-              </View>
-              <View>
-                <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(17) }]}>
-                  Safety Assist
-                </Text>
-                <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
-                  Emergency & Care Circle
-                </Text>
-              </View>
-            </View>
-            <View style={[styles.readyPill, { backgroundColor: colors.sosContainer }]}>
-              <View style={[styles.readyDot, { backgroundColor: colors.sos }]} />
-              <Text style={[styles.readyText, { color: colors.sos, fontSize: scaleFont(11) }]}>
-                GPS Monitored
-              </Text>
-            </View>
-          </View>
-
-          <Text style={[styles.cardDesc, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-            Autonomous fall detection alerts, GPS coordinates broadcast, and emergency contact SMS dispatch.
-          </Text>
-
-          <View style={styles.safetyInfoGrid}>
-            <View style={[styles.safetyInfoPill, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-              <Text style={[styles.safetyPillText, { color: colors.text, fontSize: scaleFont(11) }]}>
-                👥 {emergencyContactsCount} Contact{emergencyContactsCount === 1 ? '' : 's'} Configured
-              </Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={[styles.launchBtn, { backgroundColor: colors.surfaceContainerHigh }]}
-            onPress={() => navigation.navigate('Safety')}
-            accessibilityLabel="Open Safety Hub"
-            accessibilityHint="Opens emergency SOS hold trigger and trusted circle"
-            accessibilityRole="button"
-          >
-            <ShieldAlert size={18} color={colors.sos} />
-            <Text style={[styles.launchBtnText, { color: colors.text, fontSize: scaleFont(14) }]}>
-              Open Safety Hub
-            </Text>
-            <ArrowRight size={16} color={colors.text} />
-          </TouchableOpacity>
-        </View>
       </View>
 
       {/* 5. Active profile summary (real state) */}
@@ -749,7 +647,7 @@ export const HomeScreen: React.FC = () => {
               No Recent Activity Logged
             </Text>
             <Text style={[styles.emptySubtitle, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
-              Completed vision scans, hearing captions, and emergency alerts will appear here in real time.
+              Completed vision scans, hearing captions, and bridge translations will appear here in real time.
             </Text>
           </View>
         )}
@@ -876,47 +774,6 @@ const styles = StyleSheet.create({
   contrastBtnText: {
     fontWeight: '600',
   },
-  careRingCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-  careRingLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  careRingIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  careRingTextCol: {
-    flex: 1,
-  },
-  careRingTitle: {
-    fontWeight: '700',
-  },
-  careRingDesc: {
-    marginTop: 1,
-  },
-  sosHubBtn: {
-    paddingHorizontal: 12,
-    height: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sosHubText: {
-    fontWeight: '700',
-    fontSize: 12,
-  },
   cardsStack: {
     gap: 14,
   },
@@ -1015,20 +872,6 @@ const styles = StyleSheet.create({
   },
   snippetText: {
     lineHeight: 18,
-  },
-  safetyInfoGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  safetyInfoPill: {
-    flex: 1,
-    padding: 8,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-  },
-  safetyPillText: {
-    fontWeight: '600',
   },
   adjustBtn: {
     flexDirection: 'row',

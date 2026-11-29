@@ -5,7 +5,6 @@ import { User, Session } from '@supabase/supabase-js';
 import { authService } from '../services/supabase/auth';
 import { profilesService, Profile, ProfileUpdate, UserPreferences } from '../services/supabase/profiles';
 import { activityService, ActivityLog } from '../services/supabase/activity';
-import { emergencyService, EmergencyContact } from '../services/supabase/emergency';
 import { getDeviceTelemetry, DeviceTelemetryData } from '../services/deviceTelemetry';
 import { onboardingService, OnboardingPayload } from '../services/supabase/onboarding';
 import type { DisabilityType } from '../types/database';
@@ -57,17 +56,9 @@ interface UserState {
   reduceMotion: boolean;
   toggleReduceMotion: () => void;
 
-  sosCountdownSeconds: number;
-  setSosCountdownSeconds: (sec: number) => void;
-
-  careRingOnline: boolean;
-  toggleCareRing: () => void;
-
   // Dashboard & Telemetry State
   recentActivities: ActivityLog[];
   isLoadingActivities: boolean;
-  emergencyContactsCount: number;
-  primaryContact: EmergencyContact | null;
   telemetry: DeviceTelemetryData;
   isRefreshingDashboard: boolean;
 
@@ -80,7 +71,6 @@ interface UserState {
   initializeAuth: () => Promise<void>;
   refreshDashboardData: () => Promise<void>;
   loadRecentActivities: () => Promise<void>;
-  loadEmergencySummary: () => Promise<void>;
   loadDeviceTelemetry: () => Promise<void>;
 
   signIn: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
@@ -92,7 +82,7 @@ interface UserState {
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   updateUserProfile: (updates: ProfileUpdate) => Promise<{ success: boolean; error?: string }>;
-  updateSensoryPreferences: (type: 'visual' | 'hearing' | 'speech' | 'emergency', key: string, value: any) => Promise<void>;
+  updateSensoryPreferences: (type: 'visual' | 'hearing' | 'speech', key: string, value: any) => Promise<void>;
 }
 
 const SCALE_CYCLE: FontScale[] = ['sm', 'std', 'lg', 'xl'];
@@ -233,23 +223,9 @@ export const useUserStore = create<UserState>((set, get) => ({
     }
   },
 
-  sosCountdownSeconds: 3,
-  setSosCountdownSeconds: (sec) => {
-    set({ sosCountdownSeconds: sec });
-    const user = get().user;
-    if (user?.id) {
-      get().updateSensoryPreferences('emergency', 'hold_seconds', sec);
-    }
-  },
-
-  careRingOnline: true,
-  toggleCareRing: () => set((state) => ({ careRingOnline: !state.careRingOnline })),
-
   // Dashboard & Telemetry State
   recentActivities: [],
   isLoadingActivities: false,
-  emergencyContactsCount: 0,
-  primaryContact: null,
   telemetry: defaultTelemetry,
   isRefreshingDashboard: false,
 
@@ -324,8 +300,6 @@ export const useUserStore = create<UserState>((set, get) => ({
           sensoryProfile: 'dual',
           speechRate: 1.0,
           recentActivities: [],
-          emergencyContactsCount: 0,
-          primaryContact: null,
         });
         get().loadDeviceTelemetry();
       } else if (session?.user) {
@@ -373,37 +347,18 @@ export const useUserStore = create<UserState>((set, get) => ({
     });
   },
 
-  // 3. Fetch Emergency Contacts Summary
-  loadEmergencySummary: async () => {
-    const user = get().user;
-    if (!user?.id) {
-      set({ emergencyContactsCount: 0, primaryContact: null });
-      return;
-    }
-
-    const { data } = await emergencyService.getContacts(user.id);
-    const contacts = data || [];
-    const primary = contacts.find((c) => c.is_primary) || contacts[0] || null;
-
-    set({
-      emergencyContactsCount: contacts.length,
-      primaryContact: primary,
-    });
-  },
-
-  // 4. Fetch Actual Device Telemetry
+  // 3. Fetch Actual Device Telemetry
   loadDeviceTelemetry: async () => {
     const telemetry = await getDeviceTelemetry();
     set({ telemetry });
   },
 
-  // 5. Refresh Entire Dashboard
+  // 4. Refresh Entire Dashboard
   refreshDashboardData: async () => {
     set({ isRefreshingDashboard: true });
     await Promise.all([
       get().loadDeviceTelemetry(),
       get().loadRecentActivities(),
-      get().loadEmergencySummary(),
     ]);
     set({ isRefreshingDashboard: false });
   },
@@ -532,8 +487,6 @@ export const useUserStore = create<UserState>((set, get) => ({
       sensoryProfile: 'dual',
       speechRate: 1.0,
       recentActivities: [],
-      emergencyContactsCount: 0,
-      primaryContact: null,
       isAuthLoading: false,
     });
     get().loadDeviceTelemetry();

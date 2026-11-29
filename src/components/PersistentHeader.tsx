@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Accessibility, Contrast, ShieldAlert } from 'lucide-react-native';
+import { Accessibility, Contrast } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 
@@ -56,7 +56,7 @@ export const PersistentHeader: React.FC = () => {
           </View>
         </TouchableOpacity>
 
-        {/* Right pill: text size, contrast, SOS */}
+        {/* Right pill: text size, contrast */}
         <View style={[styles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.stepper} accessibilityRole="toolbar" accessibilityLabel="Text size controls">
             {stepBtn('A-', fontScale === 'sm', () => cycleFontScale('down'), 'Decrease text size', 'Scales font smaller across the app')}
@@ -74,18 +74,6 @@ export const PersistentHeader: React.FC = () => {
             activeOpacity={0.75}
           >
             <Contrast size={17} color={isHighContrast ? colors.onPrimary : colors.text} strokeWidth={2.2} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.sosBtn, { backgroundColor: colors.sos }]}
-            onPress={() => navigation.navigate('Safety')}
-            accessibilityLabel="Emergency SOS Assistance shortcut"
-            accessibilityHint="Immediately opens the Safety Assist emergency dispatch hub"
-            accessibilityRole="button"
-            activeOpacity={0.85}
-          >
-            <ShieldAlert size={15} color={colors.onSos} strokeWidth={2.5} />
-            <Text style={[styles.sosText, { color: colors.onSos }]}>SOS</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -160,13 +148,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sosBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    height: 36,
-    paddingHorizontal: 9,
-    borderRadius: 11,
-  },
-  sosText: { fontWeight: '800', fontSize: 12, letterSpacing: 0.4 },
 });

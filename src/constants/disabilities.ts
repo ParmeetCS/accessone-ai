@@ -4,7 +4,7 @@
  */
 import type { DisabilityType } from '../types/database';
 
-export type FeatureKey = 'vision' | 'hearing' | 'bridge' | 'safety';
+export type FeatureKey = 'vision' | 'hearing' | 'bridge';
 
 export interface DisabilityOption {
   id: DisabilityType;
@@ -41,8 +41,8 @@ export const DISABILITY_OPTIONS: DisabilityOption[] = [
   {
     id: 'locomotor',
     label: 'Locomotor / Physical',
-    description: 'Emergency SOS, location sharing and care circle',
-    features: [],
+    description: 'Accessible voice, text reading and sign communication tools',
+    features: ['vision', 'bridge'],
   },
   {
     id: 'cognitive',
@@ -52,9 +52,9 @@ export const DISABILITY_OPTIONS: DisabilityOption[] = [
   },
 ];
 
-/** Features shown for a set of disabilities. Safety (SOS) is always available. */
+/** Features shown for a set of disabilities. */
 export function featuresFor(disabilities: readonly string[] | null | undefined): Set<FeatureKey> {
-  const set = new Set<FeatureKey>(['safety']);
+  const set = new Set<FeatureKey>();
   for (const id of disabilities || []) {
     DISABILITY_OPTIONS.find((d) => d.id === id)?.features.forEach((f) => set.add(f));
   }

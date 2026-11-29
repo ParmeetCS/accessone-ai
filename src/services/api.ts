@@ -104,26 +104,6 @@ export interface VoiceSynthesisRequest {
   voiceProfile?: 'clinical-neutral' | 'warm-assistant' | 'urgent-alert';
 }
 
-export interface SosPayload {
-  patientId: string;
-  patientName: string;
-  category: string;
-  latitude: number;
-  longitude: number;
-  accuracyMeters: number;
-  facility: string;
-  medicalConditions: string[];
-  allergies: string[];
-  timestamp: string;
-}
-
-export interface SosResponse {
-  status: 'dispatched' | 'acknowledged' | 'queued';
-  cadIncidentId: string;
-  estimatedArrivalMinutes: number;
-  unitsAssigned: string[];
-}
-
 export const api = {
   healthCheck: async (): Promise<{ status: string; version: string; neuralEngine: string }> => {
     try {
@@ -410,23 +390,6 @@ export const api = {
 
     synthesizeSpeech: async (req: VoiceSynthesisRequest): Promise<{ audioUrl?: string }> => {
       return { audioUrl: undefined }; // Local TTS via expo-speech
-    },
-
-    sendChatMessage: async (message: string, recipient: string) => {
-      await new Promise((r) => setTimeout(r, 400));
-      return { success: true, messageId: `msg-${Date.now()}` };
-    },
-  },
-
-  safety: {
-    dispatchEmergencyPayload: async (payload: SosPayload): Promise<SosResponse> => {
-      await new Promise((r) => setTimeout(r, 500));
-      return {
-        status: 'dispatched',
-        cadIncidentId: `CAD-SF-${Math.floor(100000 + Math.random() * 900000)}`,
-        estimatedArrivalMinutes: 4,
-        unitsAssigned: ['Medic Unit 14', 'St. Jude Security Lead'],
-      };
     },
   },
 };
