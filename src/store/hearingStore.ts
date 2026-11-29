@@ -40,6 +40,9 @@ interface HearingState {
   sessionId: string | null;
   selectedLanguage: string;
   ambientDb: number;
+  micLevel: number;
+  isSpeechActive: boolean;
+  ancEnabled: boolean;
   transcripts: CaptionMessage[];
   soundEvents: SoundRadarEvent[];
   activeAlert: string | null;
@@ -50,6 +53,7 @@ interface HearingState {
   // Actions
   setCaptionSize: (size: 'md' | 'lg' | 'xl') => void;
   setLanguage: (lang: string) => void;
+  toggleAnc: () => void;
   startListening: () => Promise<boolean>;
   pauseListening: () => Promise<void>;
   resumeListening: () => Promise<void>;
@@ -57,7 +61,7 @@ interface HearingState {
   toggleListening: () => Promise<void>;
   clearTranscripts: () => void;
   copyTranscript: () => Promise<boolean>;
-  saveTranscript: () => Promise<boolean>;
+  saveTranscript: () => Promise<{ copied: boolean; savedCloud: boolean }>;
   triggerMockSoundEvent: (category: SoundRadarEvent['category']) => void;
   addTranscript: (msg: CaptionMessage) => void;
   dismissAlert: () => void;
@@ -69,6 +73,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
   speechRecognitionService.addListener((event: SpeechRecognitionEvent) => {
     // Ignore microphone sessions owned by other modules (e.g. Bridge voice input).
     if (speechRecognitionService.getOwner() !== 'hearing') return;
+
     switch (event.type) {
       case 'state_change':
         if (event.state) {
@@ -76,24 +81,35 @@ export const useHearingStore = create<HearingState>((set, get) => {
             recordingStatus: event.state,
             isListening: event.state === 'recording',
             isPaused: event.state === 'paused',
+            ...(event.state === 'idle' || event.state === 'paused'
+              ? { micLevel: 0, isSpeechActive: false }
+              : {}),
           });
         }
         break;
 
       case 'telemetry':
-        if (event.decibels !== undefined) {
-          set({ ambientDb: event.decibels });
-        }
+        set((state) => ({
+          ambientDb: event.decibels !== undefined ? event.decibels : state.ambientDb,
+          micLevel: event.level !== undefined ? event.level : state.micLevel,
+          isSpeechActive: event.isSpeaking !== undefined ? event.isSpeaking : state.isSpeechActive,
+        }));
+        break;
+
+      case 'interim':
+        set({ liveInterimText: event.interimText ?? null });
         break;
 
       case 'transcript':
         if (event.transcript && event.transcript.trim()) {
-          const timestamp = event.timestamp || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const timestamp =
+            event.timestamp ||
+            new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           const newMsg: CaptionMessage = {
             id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            speaker: 'Live Speaker',
+            speaker: 'Speaker',
             role: 'doctor',
-            avatarInitials: 'LS',
+            avatarInitials: 'SP',
             text: event.transcript.trim(),
             timestamp,
             isFinal: event.isFinal ?? true,
@@ -101,7 +117,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
           };
 
           get().addTranscript(newMsg);
-          set({ liveInterimText: null });
+          set({ liveInterimText: null, errorMessage: null });
 
           try {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -112,7 +128,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
       case 'sound_event':
         if (event.soundEvents && event.soundEvents.length > 0) {
           const radarEvents: SoundRadarEvent[] = event.soundEvents.map((se) => ({
-            id: se.id || `se-${Date.now()}`,
+            id: se.id || `se-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
             title: se.title,
             category: se.category,
             direction: se.direction,
@@ -122,22 +138,28 @@ export const useHearingStore = create<HearingState>((set, get) => {
             confidence: se.confidence,
           }));
 
-          const primaryEvent = radarEvents[0];
+          // Only raise banner alert for critical environmental alerts (not routine speech)
+          const criticalAlert = radarEvents.find(
+            (ev) => ev.category === 'alarm' || ev.category === 'siren' || ev.category === 'door'
+          );
+
           set((state) => ({
-            soundEvents: [...radarEvents, ...state.soundEvents.slice(0, 10)],
-            activeAlert: primaryEvent ? primaryEvent.title : state.activeAlert,
+            soundEvents: [...radarEvents, ...state.soundEvents].slice(0, 12),
+            activeAlert: criticalAlert ? `${criticalAlert.title} • ${criticalAlert.direction}` : state.activeAlert,
             ambientDb: event.decibels !== undefined ? event.decibels : state.ambientDb,
           }));
 
-          try {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-          } catch {}
+          if (criticalAlert) {
+            try {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            } catch {}
+          }
         }
         break;
 
       case 'error':
         if (event.error) {
-          set({ errorMessage: event.error });
+          set({ errorMessage: event.error, liveInterimText: null });
         }
         break;
     }
@@ -149,7 +171,10 @@ export const useHearingStore = create<HearingState>((set, get) => {
     recordingStatus: 'idle',
     sessionId: null,
     selectedLanguage: 'en-US',
-    ambientDb: 38,
+    ambientDb: 34,
+    micLevel: 0,
+    isSpeechActive: false,
+    ancEnabled: true,
     transcripts: [],
     soundEvents: [],
     activeAlert: null,
@@ -165,16 +190,25 @@ export const useHearingStore = create<HearingState>((set, get) => {
     },
 
     setLanguage: (lang) => {
+      try {
+        Haptics.selectionAsync();
+      } catch {}
       speechRecognitionService.setLanguage(lang);
       set({ selectedLanguage: lang });
     },
 
+    toggleAnc: () => {
+      try {
+        Haptics.selectionAsync();
+      } catch {}
+      set((s) => ({ ancEnabled: !s.ancEnabled }));
+    },
+
     startListening: async () => {
-      set({ errorMessage: null });
+      set({ errorMessage: null, liveInterimText: null });
       const user = useUserStore.getState().user;
       let sessionId = get().sessionId;
 
-      // Start Supabase hearing session if logged in
       if (user?.id && !sessionId) {
         try {
           const { data } = await hearingService.startSession(user.id, get().selectedLanguage);
@@ -192,7 +226,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
         language: get().selectedLanguage,
         sessionId: sessionId || undefined,
         continuous: true,
-        intervalMs: 4500,
+        intervalMs: 3000,
       });
 
       if (started) {
@@ -206,7 +240,14 @@ export const useHearingStore = create<HearingState>((set, get) => {
 
     pauseListening: async () => {
       await speechRecognitionService.pauseListening();
-      set({ isListening: false, isPaused: true, recordingStatus: 'paused' });
+      set({
+        isListening: false,
+        isPaused: true,
+        recordingStatus: 'paused',
+        micLevel: 0,
+        isSpeechActive: false,
+        liveInterimText: null,
+      });
       try {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       } catch {}
@@ -221,10 +262,11 @@ export const useHearingStore = create<HearingState>((set, get) => {
     },
 
     stopSession: async () => {
-      const sessionId = get().sessionId;
+      const { sessionId, transcripts, isListening, isPaused } = get();
+      if (!isListening && !isPaused && !sessionId) return;
+
       await speechRecognitionService.stopListening();
 
-      // End session in Supabase and log activity
       if (sessionId) {
         try {
           await hearingService.endSession(sessionId);
@@ -234,13 +276,13 @@ export const useHearingStore = create<HearingState>((set, get) => {
       }
 
       const user = useUserStore.getState().user;
-      if (user?.id) {
+      if (user?.id && (sessionId || transcripts.length > 0)) {
         try {
           await activityService.logActivity({
             user_id: user.id,
             activity_type: 'hearing',
             title: 'Hearing Assist Session Completed',
-            description: `Session finalized with ${get().transcripts.length} transcript segments captured.`,
+            description: `Session finalized with ${get().transcripts.length} transcript segment(s) captured.`,
             metadata: {
               sessionId,
               transcriptCount: get().transcripts.length,
@@ -248,7 +290,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
               endedAt: new Date().toISOString(),
             },
           });
-        } catch (e) {}
+        } catch {}
       }
 
       set({
@@ -256,6 +298,9 @@ export const useHearingStore = create<HearingState>((set, get) => {
         isPaused: false,
         recordingStatus: 'idle',
         sessionId: null,
+        micLevel: 0,
+        isSpeechActive: false,
+        liveInterimText: null,
       });
 
       try {
@@ -279,7 +324,6 @@ export const useHearingStore = create<HearingState>((set, get) => {
         transcripts: [...state.transcripts, msg],
       }));
 
-      // Persist to Supabase if session active
       const sessionId = get().sessionId;
       if (sessionId) {
         hearingService
@@ -296,7 +340,13 @@ export const useHearingStore = create<HearingState>((set, get) => {
       try {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       } catch {}
-      set({ transcripts: [], liveInterimText: null });
+      set({
+        transcripts: [],
+        soundEvents: [],
+        activeAlert: null,
+        liveInterimText: null,
+        errorMessage: null,
+      });
     },
 
     copyTranscript: async () => {
@@ -304,7 +354,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
       if (list.length === 0) return false;
 
       const fullText = list
-        .map((t) => `[${t.timestamp}] ${t.speaker} (${t.role}): ${t.text}`)
+        .map((t) => `[${t.timestamp}] ${t.speaker}: ${t.text}`)
         .join('\n\n');
 
       try {
@@ -319,58 +369,67 @@ export const useHearingStore = create<HearingState>((set, get) => {
 
     saveTranscript: async () => {
       const list = get().transcripts;
-      if (list.length === 0) return false;
+      if (list.length === 0) return { copied: false, savedCloud: false };
 
-      // Copy transcript to clipboard and log to activities
-      await get().copyTranscript();
+      const copied = await get().copyTranscript();
+      let savedCloud = false;
 
       const user = useUserStore.getState().user;
       if (user?.id) {
         try {
-          await activityService.logActivity({
+          const { error } = await activityService.logActivity({
             user_id: user.id,
             activity_type: 'hearing',
             title: 'Transcript Saved to Records',
-            description: `Copied and recorded ${list.length} transcript lines to clinical history.`,
+            description: `Saved ${list.length} transcript segment(s) (${get().selectedLanguage}).`,
             metadata: {
               savedAt: new Date().toISOString(),
               totalLines: list.length,
               language: get().selectedLanguage,
             },
           });
-        } catch (e) {}
+          savedCloud = !error;
+        } catch {}
       }
 
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch {}
-      return true;
+      return { copied, savedCloud };
     },
 
     triggerMockSoundEvent: (category) => {
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       } catch {}
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const db = category === 'siren' ? 84 : category === 'alarm' ? 86 : 64;
       const newEvent: SoundRadarEvent = {
         id: `s-${Date.now()}`,
         title:
           category === 'door'
             ? 'Door Knock Alert'
             : category === 'siren'
-            ? 'Emergency Siren (82dB)'
+            ? 'Emergency Siren (84 dB)'
             : category === 'alarm'
             ? 'Fire / Smoke Alarm (3.1 kHz)'
             : 'Speech Detected',
         category,
-        direction: category === 'door' ? 'Corridor (280°)' : category === 'siren' ? 'Street (45°)' : 'Ceiling (0°)',
+        direction:
+          category === 'door'
+            ? 'Corridor (280°)'
+            : category === 'siren'
+            ? 'Perimeter (45°)'
+            : 'Overhead (0°)',
         angleDeg: category === 'door' ? 280 : category === 'siren' ? 45 : 0,
-        db: category === 'siren' ? 82 : category === 'alarm' ? 86 : 64,
-        time: 'Just now',
+        db,
+        time: nowTime,
         confidence: 0.95,
       };
       set((state) => ({
-        soundEvents: [newEvent, ...state.soundEvents],
-        activeAlert: newEvent.title,
+        soundEvents: [newEvent, ...state.soundEvents].slice(0, 12),
+        activeAlert: `${newEvent.title} • ${newEvent.direction}`,
+        ambientDb: Math.max(state.ambientDb, db),
       }));
     },
 
@@ -378,7 +437,14 @@ export const useHearingStore = create<HearingState>((set, get) => {
 
     cleanup: async () => {
       await speechRecognitionService.cleanup();
-      set({ isListening: false, isPaused: false, recordingStatus: 'idle' });
+      set({
+        isListening: false,
+        isPaused: false,
+        recordingStatus: 'idle',
+        micLevel: 0,
+        isSpeechActive: false,
+        liveInterimText: null,
+      });
     },
   };
 });

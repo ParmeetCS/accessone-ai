@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import {
   Mic,
   MicOff,
@@ -13,10 +13,10 @@ import {
   CheckCircle2,
   AlertCircle,
   Activity,
-  Check,
+  X,
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
-import { useHearingStore, CaptionMessage } from '../store/hearingStore';
+import { useHearingStore, SoundRadarEvent } from '../store/hearingStore';
 import { SoundRadar } from '../components/SoundRadar';
 import { WaveformBar } from '../components/WaveformBar';
 
@@ -35,19 +35,22 @@ export const HearingScreen: React.FC = () => {
   const isPaused = useHearingStore((s) => s.isPaused);
   const recordingStatus = useHearingStore((s) => s.recordingStatus);
   const ambientDb = useHearingStore((s) => s.ambientDb);
+  const micLevel = useHearingStore((s) => s.micLevel);
+  const isSpeechActive = useHearingStore((s) => s.isSpeechActive);
+  const ancEnabled = useHearingStore((s) => s.ancEnabled);
   const transcripts = useHearingStore((s) => s.transcripts);
   const soundEvents = useHearingStore((s) => s.soundEvents);
   const activeAlert = useHearingStore((s) => s.activeAlert);
   const selectedCaptionSize = useHearingStore((s) => s.selectedCaptionSize);
   const selectedLanguage = useHearingStore((s) => s.selectedLanguage);
   const errorMessage = useHearingStore((s) => s.errorMessage);
+  const liveInterimText = useHearingStore((s) => s.liveInterimText);
 
   const setCaptionSize = useHearingStore((s) => s.setCaptionSize);
   const setLanguage = useHearingStore((s) => s.setLanguage);
+  const toggleAnc = useHearingStore((s) => s.toggleAnc);
   const toggleListening = useHearingStore((s) => s.toggleListening);
   const startListening = useHearingStore((s) => s.startListening);
-  const pauseListening = useHearingStore((s) => s.pauseListening);
-  const resumeListening = useHearingStore((s) => s.resumeListening);
   const stopSession = useHearingStore((s) => s.stopSession);
   const clearTranscripts = useHearingStore((s) => s.clearTranscripts);
   const copyTranscript = useHearingStore((s) => s.copyTranscript);
@@ -57,17 +60,19 @@ export const HearingScreen: React.FC = () => {
   const cleanup = useHearingStore((s) => s.cleanup);
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Proper cleanup on unmount: stops recording and releases hardware
   useEffect(() => {
     return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
       cleanup();
     };
   }, []);
 
   const showNotification = (msg: string) => {
     setFeedbackMessage(msg);
-    setTimeout(() => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
       setFeedbackMessage(null);
     }, 3000);
   };
@@ -88,15 +93,28 @@ export const HearingScreen: React.FC = () => {
       showNotification('No transcripts to save.');
       return;
     }
-    const success = await saveTranscript();
-    if (success) {
+    const { copied, savedCloud } = await saveTranscript();
+    if (savedCloud && copied) {
+      showNotification('Saved to activity records & copied to clipboard.');
+    } else if (copied) {
+      showNotification('Transcript copied to clipboard.');
+    } else if (savedCloud) {
       showNotification('Transcript saved to activity records.');
     }
   };
 
   const handleClear = () => {
     clearTranscripts();
-    showNotification('Caption stream cleared.');
+    showNotification('Captions and radar alerts cleared.');
+  };
+
+  const handleLanguageSelect = (code: string, label: string) => {
+    setLanguage(code);
+    showNotification(`Speech language switched to ${label}`);
+  };
+
+  const handleSelectRadarEvent = (ev: SoundRadarEvent) => {
+    showNotification(`${ev.title} (${ev.db} dB) • ${ev.direction} at ${ev.time}`);
   };
 
   const getCaptionFontSize = () => {
@@ -112,14 +130,15 @@ export const HearingScreen: React.FC = () => {
   };
 
   const getStatusLabel = () => {
+    if (recordingStatus === 'transcribing') {
+      return 'FINALIZING SPEECH...';
+    }
     if (recordingStatus === 'recording') {
-      return `RECORDING LIVE • ${selectedLanguage.toUpperCase()} SPEECH`;
+      if (isSpeechActive) return `HEARING VOICE • ${selectedLanguage.toUpperCase()}`;
+      return `LISTENING LIVE • ${selectedLanguage.toUpperCase()}`;
     }
     if (recordingStatus === 'paused') {
       return 'MICROPHONE PAUSED';
-    }
-    if (recordingStatus === 'transcribing') {
-      return 'PROCESSING SPEECH...';
     }
     if (recordingStatus === 'error') {
       return 'MICROPHONE ERROR';
@@ -133,6 +152,32 @@ export const HearingScreen: React.FC = () => {
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
     >
+      {/* Active Environmental Sound Alert Banner */}
+      {activeAlert && (
+        <View
+          style={[styles.activeAlertBanner, { backgroundColor: colors.sosContainer, borderColor: colors.sos }]}
+          accessibilityLiveRegion="assertive"
+        >
+          <Bell size={18} color={colors.sos} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.activeAlertTitle, { color: colors.sos, fontSize: scaleFont(11) }]}>
+              SOUND ALERT DETECTED
+            </Text>
+            <Text style={[styles.activeAlertBody, { color: colors.text, fontSize: scaleFont(13) }]}>
+              {activeAlert}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={dismissAlert}
+            style={[styles.dismissAlertBtn, { backgroundColor: colors.surface }]}
+            accessibilityLabel="Dismiss active sound alert"
+            accessibilityRole="button"
+          >
+            <X size={16} color={colors.sos} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Feedback Notification Toast */}
       {feedbackMessage && (
         <View style={[styles.feedbackBanner, { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer }]}>
@@ -163,11 +208,11 @@ export const HearingScreen: React.FC = () => {
         </View>
       )}
 
-      {/* 1. Status & Environmental Live Telemetry Bar */}
+      {/* 1. Status & Live Environmental Telemetry Bar */}
       <View
         style={[
           styles.telemetryCard,
-          { backgroundColor: colors.surface, borderColor: colors.border },
+          { backgroundColor: colors.surface, borderColor: isSpeechActive ? colors.primary : colors.border },
         ]}
       >
         <View style={styles.telemetryTopRow}>
@@ -176,40 +221,74 @@ export const HearingScreen: React.FC = () => {
               <View
                 style={[
                   styles.pingCircle,
-                  { backgroundColor: isListening ? colors.primary : colors.textMuted },
+                  {
+                    backgroundColor: isSpeechActive
+                      ? '#22C55E'
+                      : isListening
+                      ? colors.primary
+                      : colors.textMuted,
+                  },
                 ]}
               />
               <View
                 style={[
                   styles.activeDot,
-                  { backgroundColor: isListening ? colors.primary : colors.textMuted },
+                  {
+                    backgroundColor: isSpeechActive
+                      ? '#22C55E'
+                      : isListening
+                      ? colors.primary
+                      : colors.textMuted,
+                  },
                 ]}
               />
             </View>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text
                 style={[
                   styles.statusTitle,
-                  { color: isListening ? colors.primary : colors.textSecondary, fontSize: scaleFont(12) },
+                  {
+                    color: isSpeechActive
+                      ? '#15803D'
+                      : isListening
+                      ? colors.primary
+                      : colors.textSecondary,
+                    fontSize: scaleFont(12),
+                  },
                 ]}
               >
                 {getStatusLabel()}
               </Text>
               <Text style={[styles.statusSub, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-                Acoustic Filter Active • No Background Rec
+                {isListening
+                  ? liveInterimText || (isSpeechActive ? 'Voice detected — capturing phrase...' : 'Auto-detects speech pauses for instant captions')
+                  : 'Tap Start to begin live captioning & sound alerts'}
               </Text>
             </View>
           </View>
 
-          <View style={[styles.dbBadge, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-            <Activity size={14} color={colors.primary} />
-            <Text style={[styles.dbText, { color: colors.text, fontSize: scaleFont(11) }]}>
+          <View
+            style={[
+              styles.dbBadge,
+              {
+                backgroundColor: ambientDb >= 75 ? colors.sosContainer : colors.surfaceContainerLow,
+                borderColor: ambientDb >= 75 ? colors.sos : colors.border,
+              },
+            ]}
+          >
+            <Activity size={14} color={ambientDb >= 75 ? colors.sos : colors.primary} />
+            <Text
+              style={[
+                styles.dbText,
+                { color: ambientDb >= 75 ? colors.sos : colors.text, fontSize: scaleFont(11) },
+              ]}
+            >
               {ambientDb} dB
             </Text>
           </View>
         </View>
 
-        {/* Quick Accessibility Ribbon: Caption Sizes & Start/Stop */}
+        {/* Quick Accessibility Ribbon: Caption Sizes & Start/Pause/Resume */}
         <View style={[styles.ribbonRow, { borderTopColor: colors.border }]}>
           <View style={styles.sizeGroup}>
             <Text style={[styles.sizeLabel, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
@@ -243,15 +322,15 @@ export const HearingScreen: React.FC = () => {
             ))}
           </View>
 
-          {/* Start/Stop Listening Toggle Button */}
+          {/* Start / Pause / Resume Toggle Button */}
           <TouchableOpacity
             style={[
               styles.micToggleBtn,
               { backgroundColor: isListening ? colors.primary : colors.surfaceContainerHigh },
             ]}
             onPress={toggleListening}
-            accessibilityLabel={isListening ? 'Pause Listening' : 'Start Listening'}
-            accessibilityHint="Toggles genuine microphone capture and acoustic speech recognition"
+            accessibilityLabel={isListening ? 'Pause Listening' : isPaused ? 'Resume Listening' : 'Start Listening'}
+            accessibilityHint="Toggles live microphone capture and speech recognition"
             accessibilityRole="switch"
             accessibilityState={{ checked: isListening }}
           >
@@ -259,7 +338,7 @@ export const HearingScreen: React.FC = () => {
               <>
                 <Mic size={16} color={colors.onPrimary} />
                 <Text style={[styles.micToggleText, { color: colors.onPrimary, fontSize: scaleFont(12) }]}>
-                  Listening
+                  Pause
                 </Text>
               </>
             ) : isPaused ? (
@@ -286,7 +365,7 @@ export const HearingScreen: React.FC = () => {
         <View style={styles.langHeader}>
           <Globe size={14} color={colors.primary} />
           <Text style={[styles.langTitle, { color: colors.text, fontSize: scaleFont(11) }]}>
-            Speech Language:
+            Language:
           </Text>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.langScroll}>
@@ -299,9 +378,10 @@ export const HearingScreen: React.FC = () => {
                   ? { backgroundColor: colors.primary, borderColor: colors.primary }
                   : { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border },
               ]}
-              onPress={() => setLanguage(l.code)}
+              onPress={() => handleLanguageSelect(l.code, l.label)}
               accessibilityLabel={`Select speech language ${l.label}`}
               accessibilityRole="button"
+              accessibilityState={{ selected: selectedLanguage === l.code }}
             >
               <Text
                 style={[
@@ -320,11 +400,19 @@ export const HearingScreen: React.FC = () => {
         </ScrollView>
       </View>
 
-      {/* 3. Session Action Controls (Start, Pause, Stop, Save, Clear, Copy) */}
+      {/* 3. Session Action Controls (Stop, Save, Copy, Clear) */}
       <View style={[styles.actionControlsBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <TouchableOpacity
-          style={[styles.actionBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
+          style={[
+            styles.actionBtn,
+            {
+              backgroundColor: colors.surfaceContainerLow,
+              borderColor: colors.border,
+              opacity: isListening || isPaused ? 1 : 0.45,
+            },
+          ]}
           onPress={stopSession}
+          disabled={!isListening && !isPaused}
           accessibilityLabel="Stop current listening session"
           accessibilityRole="button"
         >
@@ -361,7 +449,7 @@ export const HearingScreen: React.FC = () => {
         <TouchableOpacity
           style={[styles.actionBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
           onPress={handleClear}
-          accessibilityLabel="Clear caption stream"
+          accessibilityLabel="Clear caption stream and alerts"
           accessibilityRole="button"
         >
           <Trash2 size={15} color={colors.textMuted} />
@@ -371,53 +459,81 @@ export const HearingScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* 4. Visual Sound Map / 360 Spatial Radar & Frequency Spectrum Visualizer */}
+      {/* 4. Live 360 Spatial Radar & Reactive Audio Spectrum Visualizer */}
       <View style={styles.radarSpectrumGrid}>
         {/* Radar Widget */}
         <View style={{ flex: 1 }}>
-          <SoundRadar events={soundEvents} activeAlert={activeAlert} />
+          <SoundRadar
+            events={soundEvents}
+            activeAlert={activeAlert}
+            isListening={isListening}
+            isSpeechActive={isSpeechActive}
+            onSelectEvent={handleSelectRadarEvent}
+          />
         </View>
 
-        {/* Neural Frequency Spectrum */}
+        {/* Live Acoustic Spectrum */}
         <View style={[styles.spectrumCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.spectrumCardHeader}>
             <Text style={[styles.spectrumTitle, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-              NEURAL FILTER
+              VOICE FILTER
             </Text>
-            <View style={[styles.ancBadge, { backgroundColor: colors.primaryFixed }]}>
-              <CheckCircle2 size={11} color={colors.primary} />
-              <Text style={[styles.ancText, { color: colors.onPrimaryFixed, fontSize: scaleFont(10) }]}>
-                ANC ON
+            <TouchableOpacity
+              onPress={toggleAnc}
+              style={[
+                styles.ancBadge,
+                { backgroundColor: ancEnabled ? colors.primaryFixed : colors.surfaceContainerLow },
+              ]}
+              accessibilityLabel={`Toggle noise filter. Currently ${ancEnabled ? 'ON' : 'OFF'}`}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: ancEnabled }}
+            >
+              <CheckCircle2 size={11} color={ancEnabled ? colors.primary : colors.textMuted} />
+              <Text
+                style={[
+                  styles.ancText,
+                  { color: ancEnabled ? colors.onPrimaryFixed : colors.textMuted, fontSize: scaleFont(10) },
+                ]}
+              >
+                {ancEnabled ? 'ANC ON' : 'ANC OFF'}
               </Text>
-            </View>
+            </TouchableOpacity>
           </View>
 
           <View style={[styles.waveformBox, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
-            <WaveformBar isActive={isListening} color={colors.primary} barCount={12} height={42} />
+            <WaveformBar
+              isActive={isListening}
+              color={isSpeechActive ? '#22C55E' : colors.primary}
+              barCount={12}
+              height={42}
+              level={isListening ? micLevel : 0}
+            />
             <View style={styles.freqLabels}>
               <Text style={[styles.freqText, { color: colors.textMuted }]}>125Hz</Text>
-              <Text style={[styles.freqText, { color: colors.primary, fontWeight: '700' }]}>1-3kHz</Text>
+              <Text style={[styles.freqText, { color: colors.primary, fontWeight: '700' }]}>300-3.4kHz</Text>
               <Text style={[styles.freqText, { color: colors.textMuted }]}>8kHz</Text>
             </View>
           </View>
 
           <Text style={[styles.spectrumLatency, { color: colors.textSecondary, fontSize: scaleFont(10) }]}>
-            HVAC Damping: -22dB • FFT Peak Active
+            {isListening
+              ? `${ambientDb} dB • ${isSpeechActive ? 'Voice Active' : 'Adaptive Floor'}`
+              : 'Mic Standby • Tap Start'}
           </Text>
         </View>
       </View>
 
-      {/* 5. Environmental Alert Badges (Physical Sound Detection Triggers) */}
+      {/* 5. Environmental Sound Detection Alerts (Live + Test Triggers) */}
       <View style={[styles.alertTriggerBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.alertHeaderRow}>
           <View style={styles.alertHeaderLeft}>
             <Bell size={16} color={colors.sos} />
             <Text style={[styles.alertBarTitle, { color: colors.text, fontSize: scaleFont(12) }]}>
-              Environmental Sound Detection Alerts
+              Environmental Sound Alerts
             </Text>
           </View>
           <Text style={[styles.hapticHint, { color: colors.textMuted, fontSize: scaleFont(10) }]}>
-            Physical Model
+            Tap to Test
           </Text>
         </View>
 
@@ -440,7 +556,7 @@ export const HearingScreen: React.FC = () => {
             accessibilityRole="button"
           >
             <Text style={[styles.alertTestText, { color: colors.sos, fontSize: scaleFont(11) }]}>
-              🔥 Fire Alarm 3.1k
+              🔥 Fire Alarm
             </Text>
           </TouchableOpacity>
 
@@ -466,15 +582,39 @@ export const HearingScreen: React.FC = () => {
           </Text>
         </View>
         <View style={styles.syncIndicator}>
-          <View style={[styles.syncDot, { backgroundColor: isListening ? colors.primary : colors.textMuted }]} />
+          <View
+            style={[
+              styles.syncDot,
+              {
+                backgroundColor: isSpeechActive
+                  ? '#22C55E'
+                  : isListening
+                  ? colors.primary
+                  : colors.textMuted,
+              },
+            ]}
+          />
           <Text style={[styles.syncText, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-            {isListening ? 'Real-Time ASR Sync' : 'Stream Idle'}
+            {isListening ? (liveInterimText ? 'Processing...' : 'Live VAD Sync') : 'Stream Idle'}
           </Text>
         </View>
       </View>
 
+      {/* Live Interim Activity Pill while speaking or transcribing */}
+      {(liveInterimText || recordingStatus === 'transcribing') && (
+        <View
+          style={[styles.interimCard, { backgroundColor: colors.surfaceContainer, borderColor: colors.primary }]}
+          accessibilityLiveRegion="polite"
+        >
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={[styles.interimText, { color: colors.primary, fontSize: getCaptionFontSize() * 0.88 }]}>
+            {liveInterimText || 'Transcribing speech...'}
+          </Text>
+        </View>
+      )}
+
       {/* Empty State when no speech transcripts */}
-      {transcripts.length === 0 && (
+      {transcripts.length === 0 && !liveInterimText && (
         <View style={[styles.emptyContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Mic size={28} color={colors.primary} />
           <Text style={[styles.emptyTitle, { color: colors.text, fontSize: scaleFont(14) }]}>
@@ -482,15 +622,15 @@ export const HearingScreen: React.FC = () => {
           </Text>
           <Text style={[styles.emptyDesc, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
             {isListening
-              ? 'Speak clearly into the microphone. Genuine live captions and environmental sounds will appear here.'
-              : 'Tap "Start" above to begin acoustic speech recognition and live captioning.'}
+              ? 'Speak naturally — captions appear automatically when you pause (~0.6s), and environmental alarms update the radar.'
+              : 'Tap "Start" above to begin live speech recognition, dB metering, and acoustic alerts.'}
           </Text>
         </View>
       )}
 
-      {/* Real Transcripts Feed */}
+      {/* Real Transcripts Feed (newest at top for immediate reading without scrolling down) */}
       <View style={styles.transcriptList}>
-        {transcripts.map((item) => (
+        {[...transcripts].reverse().map((item) => (
           <View
             key={item.id}
             style={[
@@ -523,7 +663,7 @@ export const HearingScreen: React.FC = () => {
                     {item.speaker}
                   </Text>
                   <Text style={[styles.speakerRole, { color: colors.textMuted, fontSize: scaleFont(10) }]}>
-                    {item.role === 'doctor' ? 'Care Team' : item.role === 'nurse' ? 'Nurse' : 'Patient'}
+                    {selectedLanguage.toUpperCase()} • Live Caption
                   </Text>
                 </View>
               </View>
@@ -570,6 +710,29 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingBottom: 32,
   },
+  activeAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  activeAlertTitle: {
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  activeAlertBody: {
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  dismissAlertBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   feedbackBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -580,6 +743,7 @@ const styles = StyleSheet.create({
   },
   feedbackText: {
     fontWeight: '600',
+    flex: 1,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -603,7 +767,7 @@ const styles = StyleSheet.create({
   },
   telemetryCard: {
     borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     padding: 12,
     gap: 10,
     shadowColor: '#000',
@@ -692,7 +856,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     height: 36,
     borderRadius: 8,
   },
@@ -871,6 +1035,20 @@ const styles = StyleSheet.create({
   },
   syncText: {
     fontWeight: '600',
+  },
+  interimCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+  },
+  interimText: {
+    fontWeight: '600',
+    fontStyle: 'italic',
+    flex: 1,
   },
   emptyContainer: {
     borderRadius: 18,
