@@ -38,6 +38,8 @@ import { useUserStore } from '../store/userStore';
 import { DISABILITY_OPTIONS, TERMS_VERSION } from '../constants/disabilities';
 import { TERMS_SECTIONS } from '../constants/terms';
 import { SignaturePad } from '../components/onboarding/SignaturePad';
+import { AppLogo } from '../components/AppLogo';
+import { APP_LANGUAGES, normalizeAppLanguage, useT } from '../i18n/translations';
 import type { DisabilityType } from '../types/database';
 import type { OnboardingPayload } from '../services/supabase/onboarding';
 
@@ -54,6 +56,10 @@ export const OnboardingScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
   const insets = useSafeAreaInsets();
   const displayName = useUserStore((s) => s.displayName);
+  const language = useUserStore((s) => s.language);
+  const setLanguage = useUserStore((s) => s.setLanguage);
+  const activeLang = normalizeAppLanguage(language);
+  const { t } = useT();
   const completeOnboarding = useUserStore((s) => s.completeOnboarding);
   const signOut = useUserStore((s) => s.signOut);
   const scrollRef = useRef<any>(null);
@@ -253,9 +259,7 @@ export const OnboardingScreen: React.FC = () => {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={styles.headerRow}>
-          <View style={[styles.iconBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <StepIcon size={20} color={colors.text} />
-          </View>
+          <AppLogo size={42} borderRadius={12} style={styles.iconBox} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.textMuted, fontSize: scaleFont(12), fontWeight: '600' }}>
               Step {step + 1} of {STEPS.length}
@@ -282,8 +286,19 @@ export const OnboardingScreen: React.FC = () => {
         {step === 0 && (
           <View style={styles.gap}>
             <Text style={[styles.lead, { color: colors.textSecondary, fontSize: scaleFont(15) }]}>
-              Welcome, {displayName?.split(' ')[0] || 'there'}. A few details help us set up AccessOne for you. You can change them later in Settings.
+              {t('helloPrefix')}, {displayName?.split(' ')[0] || t('guestName')}. A few details help us set up AccessOne for you. You can change them later in Settings.
             </Text>
+            <Label text={t('settingsLanguageTitle')} />
+            <View style={styles.chips}>
+              {APP_LANGUAGES.map((item) => (
+                <Chip
+                  key={item.code}
+                  label={item.nativeLabel}
+                  selected={activeLang === item.code}
+                  onPress={() => setLanguage(item.code)}
+                />
+              ))}
+            </View>
             <Label text="Your mobile number" />
             <TextInput style={input()} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+91 98765 43210" placeholderTextColor={colors.textMuted} accessibilityLabel="Your mobile number" />
             <Label text="Date of birth (YYYY-MM-DD)" />

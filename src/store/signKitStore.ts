@@ -370,6 +370,7 @@ export const useSignKitStore = create<SignKitState>((set, get) => {
         Speech.stop();
         Speech.speak(text, {
           rate: Math.max(0.5, Math.min(1.5, useUserStore.getState().speechRate || 1)),
+          language: useUserStore.getState().language || 'en-US',
         });
       } catch {}
     },

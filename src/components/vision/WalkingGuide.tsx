@@ -18,6 +18,7 @@ import * as Haptics from '../../utils/haptics';
 import { api, WalkGuidance } from '../../services/api';
 import { useUserStore } from '../../store/userStore';
 import { useAppTheme } from '../../theme/ThemeContext';
+import { useT } from '../../i18n/translations';
 
 const KEEP_AWAKE_TAG = 'walking-mode';
 const LEVEL_STYLE = {
@@ -30,6 +31,7 @@ type Level = keyof typeof LEVEL_STYLE;
 
 export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
   const { colors, scaleFont } = useAppTheme();
+  const { t } = useT();
   const cameraRef = useRef<CameraView>(null);
   const runningRef = useRef(false);
   const [walking, setWalking] = useState(false);
@@ -96,11 +98,11 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
         clearStreak.current += 1;
         // Two clear frames in a row after a warning -> confirm; otherwise a gentle reminder every 15 s.
         const passedDanger = lastLevel.current !== 'clear' && clearStreak.current >= 2;
-        if (!busy && (passedDanger || since > 15000)) say('Path clear.', 'clear', false);
+        if (!busy && (passedDanger || since > 15000)) say(t('visionWalkSpokenClear'), 'clear', false);
       }
       if (level !== 'clear' || clearStreak.current >= 2) lastLevel.current = level;
     },
-    [say],
+    [say, t],
   );
 
   const onCameraReady = useCallback(async () => {
@@ -122,7 +124,7 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
     async (base64: string) => {
       const id = ++frameId.current;
       const started = Date.now();
-      const res = await api.vision.walk(base64);
+      const res = await api.vision.walk(base64, useUserStore.getState().language || 'en-US');
       if (!runningRef.current || id < newestApplied.current) return; // stale frame
       newestApplied.current = id;
       if (!res) {
@@ -203,6 +205,12 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
   const level: Level = (guidance?.level as Level) || 'clear';
   const style = LEVEL_STYLE[level];
   const LevelIcon = style.Icon;
+  const levelLabel =
+    level === 'stop'
+      ? t('visionWalkStopLevel')
+      : level === 'caution'
+      ? t('visionWalkCaution')
+      : t('visionWalkClear');
 
   return (
     <View style={styles.wrap}>
@@ -219,14 +227,14 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
           <View style={[styles.banner, { backgroundColor: style.bg }]} accessibilityLiveRegion="assertive">
             <LevelIcon size={28} color="#fff" />
             <View style={{ flex: 1 }}>
-              <Text style={styles.bannerLabel}>{style.label}</Text>
+              <Text style={styles.bannerLabel}>{levelLabel}</Text>
               <Text style={[styles.bannerSay, { fontSize: scaleFont(20) }]}>{guidance.say}</Text>
             </View>
           </View>
         )}
         <View style={styles.topRow}>
           <Text style={styles.tag}>
-            {walking ? (offline ? '⚠ NO CONNECTION' : `● GUIDING${latency ? ` · ${(latency / 1000).toFixed(1)}s` : ''}`) : 'READY'}
+            {walking ? (offline ? `⚠ ${t('visionWalkOffline')}` : `● ${t('visionSubWalking').toUpperCase()}${latency ? ` · ${(latency / 1000).toFixed(1)}s` : ''}`) : t('ready').toUpperCase()}
           </Text>
         </View>
       </View>
@@ -235,11 +243,13 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
         style={[styles.bigBtn, { backgroundColor: walking ? '#E5484D' : colors.primary }]}
         onPress={() => (walking ? stop() : start())}
         accessibilityRole="button"
-        accessibilityLabel={walking ? 'Stop walking guidance' : 'Start walking guidance'}
+        accessibilityLabel={walking ? t('visionWalkStop') : t('visionWalkStart')}
         accessibilityHint="Continuously warns you about obstacles ahead by voice and vibration"
       >
         {walking ? <Square size={22} color="#fff" /> : <Footprints size={22} color="#fff" />}
-        <Text style={[styles.bigBtnText, { fontSize: scaleFont(18) }]}>{walking ? 'Stop Walking Mode' : 'Start Walking Mode'}</Text>
+        <Text style={[styles.bigBtnText, { fontSize: scaleFont(18) }]}>
+          {walking ? t('visionWalkStop') : t('visionWalkStart')}
+        </Text>
       </TouchableOpacity>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>

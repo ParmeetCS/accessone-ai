@@ -34,7 +34,7 @@ SUPPORTED_TOKENS: List[str] = [
 ]
 SUPPORTED_TOKEN_SET = set(SUPPORTED_TOKENS)
 
-SYSTEM_INSTRUCTION = f"""You are an expert Indian Sign Language (ISL) interpreter. You convert English or Hindi (Devanagari or romanized) text into an ordered list of ISL gloss tokens for a signing avatar.
+SYSTEM_INSTRUCTION = f"""You are an expert Indian Sign Language (ISL) interpreter. You convert English, Hindi (Devanagari or romanized), or Punjabi (Gurmukhi ਪੰਜਾਬੀ or romanized) text into an ordered list of ISL gloss tokens for a signing avatar.
 
 # ISL GRAMMAR (apply strictly, in this order)
 1. TEMPORAL FIRST: time words (YESTERDAY, TODAY, TOMORROW, NOW, LATER, MORNING, NIGHT, TIME, ...) come first.
@@ -45,6 +45,7 @@ Never drop a word that carries meaning. A time word with no sign of its own is f
 Example: "Where did you go yesterday?" -> ["Y-E-S-T-E-R-D-A-Y","YOU","GO","WHERE"].
 Example: "I do not understand" -> ["I","UNDERSTAND","NO"].
 Example: "मुझे पानी चाहिए" -> ["I","WATER","NEED"].
+Example: "ਮੈਨੂੰ ਪਾਣੀ ਚਾਹੀਦਾ ਹੈ" -> ["I","WATER","NEED"].
 
 # VOCABULARY (you may ONLY output tokens from this exact list)
 {json.dumps(SUPPORTED_TOKENS)}
@@ -54,7 +55,7 @@ Example: "मुझे पानी चाहिए" -> ["I","WATER","NEED"].
 - Pronouns have dedicated signs: "I"/"me"/"myself"/"we"/"us" -> "I"; "my"/"mine"/"our" -> "MY"; "you" -> "YOU"; "your"/"yours" -> "YOUR". Third person "he"/"she"/"they"/"him"/"her" -> "PERSON".
 - "good morning" -> ["GOOD","MORNING"]; "love"/"loves"/"loved" -> "LOVE"; "meet"/"met"/"meeting" -> "MEET".
 - Multi-word signs must use the underscore form exactly as in the list: THANK_YOU, HOW_MUCH, HOW_MANY, COME_IN, GO_OUT, NEED_HELP, WAIT_MINUTE.
-- PROPER NOUNS & UNKNOWNS: if a word is a person's name (e.g. "Amit"), a brand, or has no reasonable supported equivalent, output it as ONE token of uppercase letters joined by hyphens for fingerspelling, e.g. "Amit" -> "A-M-I-T". Write Hindi names in Latin letters first ("अमित" -> "A-M-I-T"). Never split a spelled word into separate one-letter tokens: a lone "I" always means the pronoun.
+- PROPER NOUNS & UNKNOWNS: if a word is a person's name (e.g. "Amit"), a brand, or has no reasonable supported equivalent, output it as ONE token of uppercase letters joined by hyphens for fingerspelling, e.g. "Amit" -> "A-M-I-T". Write Hindi or Punjabi names in Latin letters first ("अमित" -> "A-M-I-T", "ਅਮਿਤ" -> "A-M-I-T"). Never split a spelled word into separate one-letter tokens: a lone "I" always means the pronoun.
 - NUMBERS: keep every number as digits joined by hyphens, e.g. "112" -> "1-1-2", "two books" -> ["2","BOOK"]. Never drop a quantity.
 - Never invent tokens. Never output lowercase. Never output punctuation or empty strings.
 

@@ -25,6 +25,8 @@ import {
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppLogo } from '../components/AppLogo';
+import { APP_LANGUAGES, normalizeAppLanguage, useT } from '../i18n/translations';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
@@ -34,7 +36,9 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
   const { colors, scaleFont } = useAppTheme();
-  const { signIn, signUp, resetPassword, isAuthLoading } = useUserStore();
+  const { signIn, signUp, resetPassword, isAuthLoading, language, setLanguage } = useUserStore();
+  const { t } = useT();
+  const currentLang = normalizeAppLanguage(language);
   const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<AuthMode>('signin');
@@ -138,17 +142,49 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
       >
         {/* Brand Banner */}
         <View style={styles.brandContainer}>
-          <View style={[styles.logoBadge, { backgroundColor: colors.primaryContainer }]}>
-            <ShieldCheck size={32} color={colors.onPrimary} />
-          </View>
+          <AppLogo size={76} borderRadius={22} style={styles.logoBadge} />
           <Text style={[styles.brandTitle, { color: colors.text, fontSize: scaleFont(22) }]}>
-            AccessOne AI
+            {t('brandName')}
           </Text>
           <Text style={[styles.brandSubtitle, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-            {mode === 'signin' && 'Sign in to continue. An account keeps your accessibility profile, guardian and emergency contacts safe.'}
-            {mode === 'signup' && 'Create your account. Next you will set up your disability profile, guardian details and consent.'}
-            {mode === 'forgot' && 'Enter your email to receive a secure password reset link.'}
+            {mode === 'signin' && t('authSignInSubtitle')}
+            {mode === 'signup' && t('authCreateSubtitle')}
+            {mode === 'forgot' && t('authForgotSubtitle')}
           </Text>
+
+          {/* Language Selector (English / Hindi / Punjabi) */}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {APP_LANGUAGES.map((item) => {
+              const active = currentLang === item.code;
+              return (
+                <TouchableOpacity
+                  key={item.code}
+                  onPress={() => setLanguage(item.code)}
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 7,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    backgroundColor: active ? colors.primary : colors.surface,
+                    borderColor: active ? colors.primary : colors.border,
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`${item.label} (${item.nativeLabel})`}
+                >
+                  <Text
+                    style={{
+                      color: active ? colors.onPrimary : colors.text,
+                      fontSize: scaleFont(12),
+                      fontWeight: active ? '700' : '600',
+                    }}
+                  >
+                    {item.nativeLabel}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Mode Selector Tabs */}

@@ -11,15 +11,17 @@ import {
 import { useAppTheme } from '../theme/ThemeContext';
 import { useBridgeStore, BridgeMode } from '../store/bridgeStore';
 import { SignKitPanel } from '../components/signkit/SignKitPanel';
+import { useT, TranslationKey } from '../i18n/translations';
 
-const MODE_TABS: Array<{ id: BridgeMode; title: string; subtitle: string }> = [
-  { id: 'voice-to-sign', title: 'Voice → Sign', subtitle: 'Speech to ISL Avatar' },
-  { id: 'sign-to-voice', title: 'Sign → Voice', subtitle: 'Camera to Speech' },
-  { id: 'text-to-sign', title: 'Text → Sign', subtitle: 'Type to 3D Signer' },
+const MODE_TABS: Array<{ id: BridgeMode; titleKey: TranslationKey; subtitleKey: TranslationKey }> = [
+  { id: 'voice-to-sign', titleKey: 'bridgeVoiceToSign', subtitleKey: 'homeToolBridgeSub' },
+  { id: 'sign-to-voice', titleKey: 'bridgeSignToVoice', subtitleKey: 'bridgeSpeakBtn' },
+  { id: 'text-to-sign', titleKey: 'bridgeTextToSign', subtitleKey: 'bridgeTranslateBtn' },
 ];
 
 export const BridgeScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
+  const { t } = useT();
   const bridgeMode = useBridgeStore((s) => s.bridgeMode);
   const setBridgeMode = useBridgeStore((s) => s.setBridgeMode);
 
@@ -47,6 +49,7 @@ export const BridgeScreen: React.FC = () => {
           >
             {MODE_TABS.map((tab) => {
               const isActive = bridgeMode === tab.id;
+              const title = t(tab.titleKey);
               return (
                 <TouchableOpacity
                   key={tab.id}
@@ -60,7 +63,7 @@ export const BridgeScreen: React.FC = () => {
                   onPress={() => setBridgeMode(tab.id)}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`${tab.title}: ${tab.subtitle}`}
+                  accessibilityLabel={title}
                 >
                   <Text
                     style={[
@@ -71,18 +74,7 @@ export const BridgeScreen: React.FC = () => {
                       },
                     ]}
                   >
-                    {tab.title}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.modeTabSubtitle,
-                      {
-                        color: isActive ? colors.primaryFixedDim : colors.textMuted,
-                        fontSize: scaleFont(9),
-                      },
-                    ]}
-                  >
-                    {tab.subtitle}
+                    {title}
                   </Text>
                 </TouchableOpacity>
               );

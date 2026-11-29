@@ -17,19 +17,25 @@ import {
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useHearingStore, SoundRadarEvent } from '../store/hearingStore';
+import { useUserStore } from '../store/userStore';
 import { SoundRadar } from '../components/SoundRadar';
 import { WaveformBar } from '../components/WaveformBar';
+import { getLocalizedSoundTitle, useT } from '../i18n/translations';
 
 const SUPPORTED_LANGUAGES = [
   { code: 'en-US', label: 'English (US)' },
-  { code: 'es-ES', label: 'Español' },
   { code: 'hi-IN', label: 'हिन्दी' },
+  { code: 'pa-IN', label: 'ਪੰਜਾਬੀ' },
+  { code: 'es-ES', label: 'Español' },
   { code: 'ta-IN', label: 'தமிழ்' },
   { code: 'fr-FR', label: 'Français' },
 ];
 
 export const HearingScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
+  const { t, lang } = useT();
+  const appLanguage = useUserStore((s) => s.language);
+  const setAppLanguage = useUserStore((s) => s.setLanguage);
 
   const isListening = useHearingStore((s) => s.isListening);
   const isPaused = useHearingStore((s) => s.isPaused);
@@ -110,7 +116,10 @@ export const HearingScreen: React.FC = () => {
 
   const handleLanguageSelect = (code: string, label: string) => {
     setLanguage(code);
-    showNotification(`Speech language switched to ${label}`);
+    if (code === 'en-US' || code === 'hi-IN' || code === 'pa-IN') {
+      setAppLanguage(code);
+    }
+    showNotification(`${t('hearingLangLabel')}: ${label}`);
   };
 
   const handleSelectRadarEvent = (ev: SoundRadarEvent) => {
@@ -131,19 +140,19 @@ export const HearingScreen: React.FC = () => {
 
   const getStatusLabel = () => {
     if (recordingStatus === 'transcribing') {
-      return 'FINALIZING SPEECH...';
+      return t('hearingStatusSpeech');
     }
     if (recordingStatus === 'recording') {
-      if (isSpeechActive) return `HEARING VOICE • ${selectedLanguage.toUpperCase()}`;
-      return `LISTENING LIVE • ${selectedLanguage.toUpperCase()}`;
+      if (isSpeechActive) return `${t('hearingStatusSpeech')} • ${selectedLanguage.toUpperCase()}`;
+      return `${t('hearingStatusAmbient')} • ${selectedLanguage.toUpperCase()}`;
     }
     if (recordingStatus === 'paused') {
-      return 'MICROPHONE PAUSED';
+      return t('hearingStatusPaused');
     }
     if (recordingStatus === 'error') {
-      return 'MICROPHONE ERROR';
+      return t('offline');
     }
-    return 'STANDBY • READY TO LISTEN';
+    return t('hearingStatusIdle');
   };
 
   return (
@@ -418,43 +427,43 @@ export const HearingScreen: React.FC = () => {
         >
           <StopCircle size={15} color={colors.sos} />
           <Text style={[styles.actionBtnText, { color: colors.sos, fontSize: scaleFont(11) }]}>
-            Stop
+            {t('visionStopSpeaking')}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[styles.actionBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
           onPress={handleSave}
-          accessibilityLabel="Save session transcript"
+          accessibilityLabel={t('hearingSaveBtn')}
           accessibilityRole="button"
         >
           <Save size={15} color={colors.primary} />
           <Text style={[styles.actionBtnText, { color: colors.primary, fontSize: scaleFont(11) }]}>
-            Save
+            {t('hearingSaveBtn')}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[styles.actionBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
           onPress={handleCopy}
-          accessibilityLabel="Copy transcript to clipboard"
+          accessibilityLabel={t('copy')}
           accessibilityRole="button"
         >
           <Copy size={15} color={colors.text} />
           <Text style={[styles.actionBtnText, { color: colors.text, fontSize: scaleFont(11) }]}>
-            Copy
+            {t('copy')}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[styles.actionBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
           onPress={handleClear}
-          accessibilityLabel="Clear caption stream and alerts"
+          accessibilityLabel={t('hearingClearAll')}
           accessibilityRole="button"
         >
           <Trash2 size={15} color={colors.textMuted} />
           <Text style={[styles.actionBtnText, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-            Clear
+            {t('hearingClearAll')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -529,7 +538,7 @@ export const HearingScreen: React.FC = () => {
           <View style={styles.alertHeaderLeft}>
             <Bell size={16} color={colors.sos} />
             <Text style={[styles.alertBarTitle, { color: colors.text, fontSize: scaleFont(12) }]}>
-              Environmental Sound Alerts
+              {t('hearingRadarTitle')}
             </Text>
           </View>
           <Text style={[styles.hapticHint, { color: colors.textMuted, fontSize: scaleFont(10) }]}>
@@ -537,40 +546,46 @@ export const HearingScreen: React.FC = () => {
           </Text>
         </View>
 
-        <View style={styles.alertButtonsRow}>
-          <TouchableOpacity
-            style={[styles.alertTestBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
-            onPress={() => triggerMockSoundEvent('door')}
-            accessibilityLabel="Test Door Knock acoustic alert"
-            accessibilityRole="button"
-          >
-            <Text style={[styles.alertTestText, { color: colors.text, fontSize: scaleFont(11) }]}>
-              🚪 Door Knock
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.alertTestBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
-            onPress={() => triggerMockSoundEvent('alarm')}
-            accessibilityLabel="Test Smoke / Fire Alarm acoustic alert"
-            accessibilityRole="button"
-          >
-            <Text style={[styles.alertTestText, { color: colors.sos, fontSize: scaleFont(11) }]}>
-              🔥 Fire Alarm
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.alertTestBtn, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
-            onPress={() => triggerMockSoundEvent('siren')}
-            accessibilityLabel="Test Emergency Siren acoustic alert"
-            accessibilityRole="button"
-          >
-            <Text style={[styles.alertTestText, { color: colors.sos, fontSize: scaleFont(11) }]}>
-              🚨 Siren 84dB
-            </Text>
-          </TouchableOpacity>
+        <View style={styles.alertButtonsGrid}>
+          {[
+            { cat: 'door' as const, label: `🚪 ${t('soundDoor')}`, urgent: false },
+            { cat: 'alarm' as const, label: `🔥 ${t('soundAlarm')}`, urgent: true },
+            { cat: 'siren' as const, label: `🚨 ${t('soundSiren')}`, urgent: true },
+            { cat: 'speech' as const, label: `🗣️ ${t('soundSpeech')}`, urgent: false },
+            { cat: 'footsteps' as const, label: `👣 ${t('soundFootsteps')}`, urgent: false },
+            { cat: 'car' as const, label: `🚗 ${t('soundCar')}`, urgent: false },
+            { cat: 'animal' as const, label: `🐾 ${t('soundAnimal')}`, urgent: false },
+            { cat: 'music' as const, label: `🎵 ${t('soundMusic')}`, urgent: false },
+          ].map((btn) => (
+            <TouchableOpacity
+              key={btn.cat}
+              style={[styles.alertTestPill, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}
+              onPress={() => triggerMockSoundEvent(btn.cat)}
+              accessibilityLabel={`Test ${btn.label} sound alert`}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.alertTestText, { color: btn.urgent ? colors.sos : colors.text, fontSize: scaleFont(11) }]}>
+                {btn.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
+
+        {soundEvents.length > 0 && (
+          <View style={[styles.detectedHistoryWrap, { borderTopColor: colors.border }]}>
+            {soundEvents.slice(0, 4).map((ev) => (
+              <TouchableOpacity
+                key={ev.id}
+                onPress={() => handleSelectRadarEvent(ev)}
+                style={[styles.detectedChip, { backgroundColor: colors.surfaceContainer, borderColor: colors.border }]}
+              >
+                <Text style={[styles.detectedChipText, { color: colors.textSecondary, fontSize: scaleFont(10) }]}>
+                  {getLocalizedSoundTitle(ev.category, ev.title, lang)} • {ev.db} dB ({ev.time})
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
 
       {/* 6. Live Real-Time Transcription Stream Container */}
@@ -578,7 +593,7 @@ export const HearingScreen: React.FC = () => {
         <View style={styles.transcriptTitleGroup}>
           <Volume2 size={18} color={colors.primary} />
           <Text style={[styles.transcriptHeading, { color: colors.text, fontSize: scaleFont(16) }]}>
-            Live Transcription Stream
+            {t('hearingCaptionsTitle')}
           </Text>
         </View>
         <View style={styles.syncIndicator}>
@@ -992,18 +1007,35 @@ const styles = StyleSheet.create({
   hapticHint: {
     fontWeight: '500',
   },
-  alertButtonsRow: {
+  alertButtonsGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
-  alertTestBtn: {
-    flex: 1,
+  alertTestPill: {
+    paddingHorizontal: 11,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 44,
+    minHeight: 38,
+  },
+  detectedHistoryWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  detectedChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  detectedChipText: {
+    fontWeight: '600',
   },
   alertTestText: {
     fontWeight: '600',

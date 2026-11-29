@@ -2,16 +2,20 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Accessibility, Contrast } from 'lucide-react-native';
+import { Contrast } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
+import { AppLogo } from './AppLogo';
+import { useT } from '../i18n/translations';
 
 export const PersistentHeader: React.FC = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { colors, fontScale, scaleFont, isHighContrast, toggleHighContrast, cycleFontScale } = useAppTheme();
+  const { t } = useT();
   const displayName = useUserStore((s) => s.displayName);
-  const firstName = (displayName || 'there').split(' ')[0];
+  const rawFirst = (displayName || '').split(' ')[0];
+  const firstName = !rawFirst || displayName === 'Guest Patient' ? t('guestName') : rawFirst;
 
   const stepBtn = (label: string, active: boolean, onPress: () => void, a11y: string, hint: string) => (
     <TouchableOpacity
@@ -38,20 +42,20 @@ export const PersistentHeader: React.FC = () => {
         <TouchableOpacity
           style={styles.left}
           onPress={() => navigation.navigate('Dashboard')}
-          accessibilityLabel={`AccessOne AI home. Hello, ${firstName}`}
+          accessibilityLabel={`AccessOne AI. ${t('helloPrefix')}, ${firstName}`}
           accessibilityHint="Navigates to main dashboard"
           accessibilityRole="button"
           activeOpacity={0.7}
         >
-          <View style={[styles.squareBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Accessibility size={19} color={colors.text} strokeWidth={2.2} />
+          <View style={[styles.squareBtn, { backgroundColor: '#FFFFFF', borderColor: colors.border }]}>
+            <AppLogo size={36} borderRadius={10} />
           </View>
           <View style={styles.greeting}>
             <Text style={[styles.hello, { color: colors.text, fontSize: scaleFont(18) }]} numberOfLines={1}>
-              Hello, {firstName}
+              {t('helloPrefix')}, {firstName}
             </Text>
             <Text style={[styles.brand, { color: colors.textMuted, fontSize: scaleFont(11) }]} numberOfLines={1}>
-              AccessOne AI
+              {t('brandName')}
             </Text>
           </View>
         </TouchableOpacity>

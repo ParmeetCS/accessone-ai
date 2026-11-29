@@ -20,6 +20,7 @@ import { FloatingTabBar } from './FloatingTabBar';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 import { featuresFor } from '../constants/disabilities';
+import { useT } from '../i18n/translations';
 
 export type RootTabParamList = {
   Dashboard: undefined;
@@ -33,6 +34,7 @@ const Tab = createBottomTabNavigator<RootTabParamList>();
 
 export const RootNavigator: React.FC = () => {
   const { colors } = useAppTheme();
+  const { t } = useT();
   // Only the features relevant to the user's disabilities get a tab.
   const disabilities = useUserStore((s) => s.profile?.disabilities);
   const features = React.useMemo(() => featuresFor(disabilities), [disabilities]);
@@ -54,7 +56,7 @@ export const RootNavigator: React.FC = () => {
           name="Dashboard"
           component={HomeScreen}
           options={{
-            tabBarLabel: 'Home',
+            tabBarLabel: t('tabDashboard'),
             tabBarAccessibilityLabel: 'Dashboard tab, navigate to main home screen',
             tabBarIcon: ({ color, focused }) => (
               <LayoutGrid size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
@@ -67,7 +69,7 @@ export const RootNavigator: React.FC = () => {
             name="Vision"
             component={VisionScreen}
             options={{
-              tabBarLabel: 'Vision',
+              tabBarLabel: t('tabVision'),
               tabBarAccessibilityLabel: 'Vision Assist tab, navigate to optical OCR and camera',
               tabBarIcon: ({ color, focused }) => (
                 <Eye size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
@@ -81,7 +83,7 @@ export const RootNavigator: React.FC = () => {
             name="Hearing"
             component={HearingScreen}
             options={{
-              tabBarLabel: 'Hearing',
+              tabBarLabel: t('tabHearing'),
               tabBarAccessibilityLabel: 'Hearing Assist tab, navigate to live audio transcription and sound radar',
               tabBarIcon: ({ color, focused }) => (
                 <Ear size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
@@ -95,7 +97,7 @@ export const RootNavigator: React.FC = () => {
             name="Bridge"
             component={BridgeScreen}
             options={{
-              tabBarLabel: 'Bridge',
+              tabBarLabel: t('tabBridge'),
               tabBarAccessibilityLabel: 'Bridge Communication tab, navigate to Sign Language Bridge',
               tabBarIcon: ({ color, focused }) => (
                 <MessageSquare size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
@@ -108,7 +110,7 @@ export const RootNavigator: React.FC = () => {
           name="Settings"
           component={ProfileScreen}
           options={{
-            tabBarLabel: 'Settings',
+            tabBarLabel: t('tabSettings'),
             tabBarAccessibilityLabel: 'Settings tab, navigate to accessibility preferences and calibration',
             tabBarIcon: ({ color, focused }) => (
               <Settings size={22} color={color} strokeWidth={focused ? 2.5 : 2} />

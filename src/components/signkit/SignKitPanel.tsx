@@ -13,6 +13,7 @@ import { Bot, Camera, Delete, Mic, MicOff, Play, Square, SwitchCamera, Trash2, V
 import { SignKitAvatar, AvatarVariant } from './SignKitAvatar';
 import { useSignKitStore, RecognitionMode } from '../../store/signKitStore';
 import { useAppTheme } from '../../theme/ThemeContext';
+import { useT, getSamplePhrases } from '../../i18n/translations';
 
 export type SignKitMode = 'voice-to-sign' | 'text-to-sign' | 'sign-to-voice';
 
@@ -24,7 +25,6 @@ const VARIANTS: { id: AvatarVariant; label: string; color: string }[] = [
   { id: 'red', label: 'Coral', color: '#e8605c' },
   { id: 'teal', label: 'Teal', color: '#56c8c6' },
 ];
-const SAMPLE_PHRASES = ['Hello doctor, I need water', 'Where is the toilet?', 'I am in pain, please help', 'Thank you', 'My name is Amit'];
 
 // ---------------- Shared avatar stage ----------------
 const AvatarStage: React.FC<{ height: number }> = ({ height }) => {
@@ -50,6 +50,7 @@ const AvatarStage: React.FC<{ height: number }> = ({ height }) => {
 
 const AvatarSettings: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
+  const { t } = useT();
   const variant = useSignKitStore((s) => s.avatarVariant);
   const setVariant = useSignKitStore((s) => s.setAvatarVariant);
   const speed = useSignKitStore((s) => s.animationSpeed);
@@ -75,7 +76,7 @@ const AvatarSettings: React.FC = () => {
           );
         })}
       </View>
-      <Text style={[styles.label, { color: colors.text, fontSize: scaleFont(15) }]}>Animation Speed: {speed.toFixed(1)}</Text>
+      <Text style={[styles.label, { color: colors.text, fontSize: scaleFont(15) }]}>{t('bridgeSpeedLabel')}: {speed.toFixed(1)}</Text>
       <Slider
         minimumValue={0.1}
         maximumValue={2}
@@ -130,6 +131,7 @@ const ProcessedText: React.FC = () => {
 
 const StartAnimationsButton: React.FC = () => {
   const { scaleFont } = useAppTheme();
+  const { t } = useT();
   const startAnimations = useSignKitStore((s) => s.startAnimations);
   const stopAnimations = useSignKitStore((s) => s.stopAnimations);
   const avatarStatus = useSignKitStore((s) => s.avatarStatus);
@@ -141,10 +143,12 @@ const StartAnimationsButton: React.FC = () => {
       onPress={() => (signing ? stopAnimations() : startAnimations())}
       disabled={isTranslating}
       accessibilityRole="button"
-      accessibilityLabel={signing ? 'Stop animations' : 'Start animations'}
+      accessibilityLabel={signing ? t('visionStopSpeaking') : t('bridgeTranslateBtn')}
     >
       {signing ? <Square size={18} color="#fff" /> : <Play size={18} color="#fff" />}
-      <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>{signing ? 'Stop Animations' : 'Start Animations'}</Text>
+      <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>
+        {signing ? t('visionStopSpeaking') : t('bridgeTranslateBtn')}
+      </Text>
     </TouchableOpacity>
   );
 };
@@ -208,6 +212,7 @@ const LevelMeter: React.FC = () => {
 
 const LiveListeningCard: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
+  const { t } = useT();
   const isListening = useSignKitStore((s) => s.isListening);
   const isTranscribing = useSignKitStore((s) => s.isTranscribing);
   const phase = useSignKitStore((s) => s.livePhase);
@@ -218,17 +223,17 @@ const LiveListeningCard: React.FC = () => {
   const pending = phrases.filter((p) => p.status === 'processing').length;
   const status = isListening
     ? pending
-      ? `${PHASE_TEXT[phase] || PHASE_TEXT.listening} · translating ${pending} phrase${pending > 1 ? 's' : ''}`
-      : PHASE_TEXT[phase] || PHASE_TEXT.listening
+      ? `${t('bridgeListening')} · ${pending}`
+      : t('bridgeListening')
     : isTranscribing
       ? 'Finishing the last phrase…'
-      : PHASE_TEXT.idle;
+      : t('bridgeVoiceHint');
 
   return (
     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={styles.rowBetween}>
         <Text style={[styles.label, { color: colors.text, fontSize: scaleFont(17), fontWeight: '600' }]}>
-          Speech Recognition: {isListening ? 'on' : 'off'}
+          {t('bridgeVoiceToSign')}
         </Text>
         {isListening && <View style={[styles.liveDot, { backgroundColor: phase === 'speech' ? '#22A45D' : '#E5484D' }]} />}
       </View>
@@ -243,9 +248,9 @@ const LiveListeningCard: React.FC = () => {
           onPress={micOn}
           disabled={isListening}
           accessibilityRole="button"
-          accessibilityLabel="Microphone on, start live voice to sign"
+          accessibilityLabel={t('bridgeStartMic')}
         >
-          <Text style={[styles.micText, { fontSize: scaleFont(16) }]}>Mic On</Text>
+          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>{t('bridgeStartMic')}</Text>
           <Mic size={20} color="#fff" />
         </TouchableOpacity>
         <TouchableOpacity
@@ -253,13 +258,13 @@ const LiveListeningCard: React.FC = () => {
           onPress={micOff}
           disabled={!isListening}
           accessibilityRole="button"
-          accessibilityLabel="Microphone off"
+          accessibilityLabel={t('bridgeStopMic')}
         >
-          <Text style={[styles.micText, { fontSize: scaleFont(16) }]}>Mic Off</Text>
+          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>{t('bridgeStopMic')}</Text>
           <MicOff size={20} color="#fff" />
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={clearAll} accessibilityRole="button" accessibilityLabel="Clear text and signs">
-          <Text style={[styles.micText, { fontSize: scaleFont(16) }]}>Clear</Text>
+        <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={clearAll} accessibilityRole="button" accessibilityLabel={t('clear')}>
+          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>{t('clear')}</Text>
           <Trash2 size={18} color="#fff" />
         </TouchableOpacity>
       </View>
@@ -305,6 +310,8 @@ const LiveListeningCard: React.FC = () => {
 // ---------------- Voice / Text → Sign ----------------
 const ToSignPanel: React.FC<{ withMic: boolean }> = ({ withMic }) => {
   const { colors, scaleFont } = useAppTheme();
+  const { t, lang } = useT();
+  const samplePhrases = getSamplePhrases(lang);
   const { height } = useWindowDimensions();
   const speechInput = useSignKitStore((s) => s.speechInput);
   const setSpeechInput = useSignKitStore((s) => s.setSpeechInput);
@@ -328,7 +335,7 @@ const ToSignPanel: React.FC<{ withMic: boolean }> = ({ withMic }) => {
       <TextInput
         style={[styles.textArea, styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.surface, fontSize: scaleFont(16) }]}
         multiline
-        placeholder={withMic ? 'Speech input … (what you say appears here; edit and tap Start Animations to replay)' : 'Type text to sign …'}
+        placeholder={withMic ? t('bridgeVoiceHint') : t('bridgeInputPlaceholder')}
         placeholderTextColor="#6c757d"
         value={speechInput}
         onChangeText={setSpeechInput}
@@ -336,7 +343,7 @@ const ToSignPanel: React.FC<{ withMic: boolean }> = ({ withMic }) => {
       />
       {!withMic && (
         <View style={styles.chips}>
-          {SAMPLE_PHRASES.map((p) => (
+          {samplePhrases.map((p) => (
             <TouchableOpacity
               key={p}
               style={[styles.chip, { borderColor: colors.border }]}
@@ -355,9 +362,9 @@ const ToSignPanel: React.FC<{ withMic: boolean }> = ({ withMic }) => {
       <ErrorLine />
       <StartAnimationsButton />
       {!withMic && (
-        <TouchableOpacity style={[styles.linkBtn]} onPress={clearAll} accessibilityRole="button" accessibilityLabel="Clear text and signs">
+        <TouchableOpacity style={[styles.linkBtn]} onPress={clearAll} accessibilityRole="button" accessibilityLabel={t('clear')}>
           <Trash2 size={14} color={BLUE} />
-          <Text style={{ color: BLUE, fontSize: scaleFont(13) }}>Clear</Text>
+          <Text style={{ color: BLUE, fontSize: scaleFont(13) }}>{t('clear')}</Text>
         </TouchableOpacity>
       )}
       <AvatarSettings />
@@ -374,6 +381,7 @@ const RECOGNITION_MODES: { id: RecognitionMode; label: string }[] = [
 
 const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) => {
   const { colors, scaleFont } = useAppTheme();
+  const { t } = useT();
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [running, setRunning] = useState(false);
@@ -544,31 +552,33 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
         style={[styles.bigBtn, { backgroundColor: running ? '#dc3545' : START_GREEN }]}
         onPress={toggleRunning}
         accessibilityRole="button"
-        accessibilityLabel={running ? 'Stop sign recognition' : 'Start sign recognition'}
+        accessibilityLabel={running ? t('bridgePauseSign') : t('bridgeCaptureSign')}
       >
         {running ? <Square size={18} color="#fff" /> : <Camera size={18} color="#fff" />}
-        <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>{running ? 'Stop Recognition' : 'Start Recognition'}</Text>
+        <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>
+          {running ? t('bridgePauseSign') : t('bridgeCaptureSign')}
+        </Text>
       </TouchableOpacity>
       {message ? <Text style={[styles.hint, { color: last?.status === 'network_error' ? '#dc3545' : colors.textMuted }]}>{message}</Text> : null}
       <Text style={[styles.hint, { color: colors.textMuted }]}>
-        Hold each ISL letter or number steady until the bar fills (under a second). Lower your hand to repeat the same letter.
+        {t('bridgeSignHint')}
       </Text>
 
-      <Text style={[styles.label, { color: colors.text, fontSize: scaleFont(17) }]}>Recognised Text</Text>
+      <Text style={[styles.label, { color: colors.text, fontSize: scaleFont(17) }]}>{t('bridgeTranscriptTitle')}</Text>
       <View style={[styles.textArea, { borderColor: colors.border, backgroundColor: colors.surface, justifyContent: 'center' }]}>
         <Text style={{ color: transcript ? colors.text : '#6c757d', fontSize: scaleFont(22), letterSpacing: 2 }} accessibilityLiveRegion="polite">
-          {transcript || 'Signed letters appear here'}
+          {transcript || t('bridgeNoTranscript')}
         </Text>
       </View>
       <View style={styles.micRow}>
-        <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={addSpace} accessibilityRole="button" accessibilityLabel="Add space">
-          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>Space</Text>
+        <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={addSpace} accessibilityRole="button" accessibilityLabel={t('bridgeSpaceBtn')}>
+          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>{t('bridgeSpaceBtn')}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={backspace} accessibilityRole="button" accessibilityLabel="Delete last letter">
           <Delete size={20} color="#fff" />
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={clearTranscript} accessibilityRole="button" accessibilityLabel="Clear recognised text">
-          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>Clear</Text>
+        <TouchableOpacity style={[styles.micBtn, { backgroundColor: BLUE }]} onPress={clearTranscript} accessibilityRole="button" accessibilityLabel={t('clear')}>
+          <Text style={[styles.micText, { fontSize: scaleFont(15) }]}>{t('clear')}</Text>
         </TouchableOpacity>
       </View>
       <TouchableOpacity
@@ -576,10 +586,10 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
         onPress={speak}
         disabled={!transcript.trim()}
         accessibilityRole="button"
-        accessibilityLabel="Speak recognised text aloud"
+        accessibilityLabel={t('bridgeSpeakBtn')}
       >
         <Volume2 size={18} color="#fff" />
-        <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>Speak Aloud</Text>
+        <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>{t('bridgeSpeakBtn')}</Text>
       </TouchableOpacity>
       <TouchableOpacity
         style={[styles.bigBtn, { backgroundColor: START_GREEN, opacity: transcript.trim() ? 1 : 0.5 }]}
@@ -592,10 +602,10 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
         }}
         disabled={!transcript.trim()}
         accessibilityRole="button"
-        accessibilityLabel="Show recognised text on the signing avatar"
+        accessibilityLabel={t('bridgeResignBtn')}
       >
         <Play size={18} color="#fff" />
-        <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>Sign It Back on Avatar</Text>
+        <Text style={[styles.bigBtnText, { fontSize: scaleFont(17) }]}>{t('bridgeResignBtn')}</Text>
       </TouchableOpacity>
     </View>
   );

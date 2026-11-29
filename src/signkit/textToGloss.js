@@ -12,6 +12,7 @@
 
 import { getDictionaryGloss, ISL_GLOSS_DICTIONARY } from "./glossDictionary.js";
 import { containsDevanagari, hindiSentenceToGloss } from "./hindiToGloss.js";
+import { containsGurmukhi, punjabiSentenceToGloss } from "./punjabiToGloss.js";
 import { SUPPORTED_TOKENS, SUPPORTED_TOKEN_SET, SIGN_TEXT_ALIASES } from "./islVocabulary";
 
 // The translator, voice input, quick controls and animation queue all share
@@ -732,10 +733,12 @@ export function textToGloss(text) {
   let sentenceResults = [];
 
   for (let s of rawSentences) {
-    // Devanagari input (spoken or typed Hindi) uses the Hindi lexicon; any
-    // English words inside it still go through the English engine.
+    // Devanagari (Hindi) and Gurmukhi (Punjabi) inputs use their native gloss
+    // engines; any English words inside them still route through the English engine.
     let res = containsDevanagari(s)
       ? { tokens: hindiSentenceToGloss(s, (word) => convertSentenceToGloss(word).tokens) }
+      : containsGurmukhi(s)
+      ? { tokens: punjabiSentenceToGloss(s, (word) => convertSentenceToGloss(word).tokens) }
       : convertSentenceToGloss(s);
     if (res.tokens.length > 0) {
       const tokens = normalizeGlossTokens(res.tokens);

@@ -25,7 +25,7 @@ export interface CaptionMessage {
 export interface SoundRadarEvent {
   id: string;
   title: string;
-  category: 'door' | 'alarm' | 'siren' | 'speech' | 'medical';
+  category: 'door' | 'alarm' | 'siren' | 'speech' | 'footsteps' | 'car' | 'animal' | 'music' | 'medical';
   direction: string;
   angleDeg: number;
   db: number;
@@ -138,18 +138,21 @@ export const useHearingStore = create<HearingState>((set, get) => {
             confidence: se.confidence,
           }));
 
-          // Only raise banner alert for critical environmental alerts (not routine speech)
-          const criticalAlert = radarEvents.find(
-            (ev) => ev.category === 'alarm' || ev.category === 'siren' || ev.category === 'door'
-          );
+          // Raise alert banner for all recognized environmental sound categories
+          const primaryEvent = radarEvents[0];
+          const isUrgent =
+            primaryEvent?.category === 'alarm' ||
+            primaryEvent?.category === 'siren' ||
+            primaryEvent?.category === 'door' ||
+            primaryEvent?.category === 'car';
 
           set((state) => ({
             soundEvents: [...radarEvents, ...state.soundEvents].slice(0, 12),
-            activeAlert: criticalAlert ? `${criticalAlert.title} • ${criticalAlert.direction}` : state.activeAlert,
+            activeAlert: primaryEvent ? `${primaryEvent.title} • ${primaryEvent.direction}` : state.activeAlert,
             ambientDb: event.decibels !== undefined ? event.decibels : state.ambientDb,
           }));
 
-          if (criticalAlert) {
+          if (isUrgent) {
             try {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
             } catch {}
@@ -170,7 +173,7 @@ export const useHearingStore = create<HearingState>((set, get) => {
     isPaused: false,
     recordingStatus: 'idle',
     sessionId: null,
-    selectedLanguage: 'en-US',
+    selectedLanguage: useUserStore.getState().language || 'en-US',
     ambientDb: 34,
     micLevel: 0,
     isSpeechActive: false,
@@ -403,33 +406,32 @@ export const useHearingStore = create<HearingState>((set, get) => {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       } catch {}
       const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const db = category === 'siren' ? 84 : category === 'alarm' ? 86 : 64;
+      const presets: Record<SoundRadarEvent['category'], { title: string; direction: string; angleDeg: number; db: number }> = {
+        door: { title: 'Door Knock Alert', direction: 'Corridor (280°)', angleDeg: 280, db: 64 },
+        alarm: { title: 'Fire / Smoke Alarm (3.1 kHz)', direction: 'Overhead (0°)', angleDeg: 0, db: 86 },
+        siren: { title: 'Emergency Siren (84 dB)', direction: 'Perimeter (45°)', angleDeg: 45, db: 84 },
+        speech: { title: 'Someone is Speaking', direction: 'Front Field (0°)', angleDeg: 0, db: 60 },
+        footsteps: { title: 'Someone is Walking', direction: 'Hallway (210°)', angleDeg: 210, db: 52 },
+        car: { title: 'Car Sound (Engine / Horn)', direction: 'Roadside (65°)', angleDeg: 65, db: 74 },
+        animal: { title: 'Animal Sound', direction: 'Exterior (315°)', angleDeg: 315, db: 66 },
+        music: { title: 'Music is Playing', direction: 'Room Ambient (135°)', angleDeg: 135, db: 68 },
+        medical: { title: 'Medical Chime', direction: 'Bedside (110°)', angleDeg: 110, db: 54 },
+      };
+      const cfg = presets[category] || presets.speech;
       const newEvent: SoundRadarEvent = {
         id: `s-${Date.now()}`,
-        title:
-          category === 'door'
-            ? 'Door Knock Alert'
-            : category === 'siren'
-            ? 'Emergency Siren (84 dB)'
-            : category === 'alarm'
-            ? 'Fire / Smoke Alarm (3.1 kHz)'
-            : 'Speech Detected',
+        title: cfg.title,
         category,
-        direction:
-          category === 'door'
-            ? 'Corridor (280°)'
-            : category === 'siren'
-            ? 'Perimeter (45°)'
-            : 'Overhead (0°)',
-        angleDeg: category === 'door' ? 280 : category === 'siren' ? 45 : 0,
-        db,
+        direction: cfg.direction,
+        angleDeg: cfg.angleDeg,
+        db: cfg.db,
         time: nowTime,
         confidence: 0.95,
       };
       set((state) => ({
         soundEvents: [newEvent, ...state.soundEvents].slice(0, 12),
         activeAlert: `${newEvent.title} • ${newEvent.direction}`,
-        ambientDb: Math.max(state.ambientDb, db),
+        ambientDb: Math.max(state.ambientDb, cfg.db),
       }));
     },
 
@@ -447,4 +449,10 @@ export const useHearingStore = create<HearingState>((set, get) => {
       });
     },
   };
+});
+
+useUserStore.subscribe((state, prevState) => {
+  if (state.language && state.language !== prevState.language) {
+    useHearingStore.getState().setLanguage(state.language);
+  }
 });

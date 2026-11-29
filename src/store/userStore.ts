@@ -34,6 +34,7 @@ interface UserState {
   avatarUrl: string | null;
   ttsVoice: string;
   language: string;
+  setLanguage: (lang: string) => void;
 
   // Preferences & Accessibility
   isHighContrast: boolean;
@@ -120,6 +121,18 @@ export const useUserStore = create<UserState>((set, get) => ({
   avatarUrl: null,
   ttsVoice: 'en-US-Neural2-F',
   language: 'en-US',
+  setLanguage: (lang) => {
+    const nextLang = lang || 'en-US';
+    if (get().language === nextLang) return;
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+    set({ language: nextLang });
+    const user = get().user;
+    if (user?.id) {
+      profilesService.updateProfile(user.id, { language: nextLang }).catch(() => {});
+    }
+  },
 
   // Accessibility defaults
   isHighContrast: false,

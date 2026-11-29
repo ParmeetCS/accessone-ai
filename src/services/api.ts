@@ -40,7 +40,7 @@ export interface VisionApiResponse {
 export interface HearingSoundEvent {
   id: string;
   title: string;
-  category: 'door' | 'alarm' | 'siren' | 'speech' | 'medical';
+  category: 'door' | 'alarm' | 'siren' | 'speech' | 'footsteps' | 'car' | 'animal' | 'music' | 'medical';
   direction: string;
   angleDeg: number;
   db: number;
@@ -182,14 +182,14 @@ export const api = {
      * POST /api/v1/vision/walk
      * Walking mode: one short clear/caution/stop instruction per frame. Null when unreachable.
      */
-    walk: async (image: string): Promise<WalkGuidance | null> => {
+    walk: async (image: string, language?: string): Promise<WalkGuidance | null> => {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 6000);
       try {
         const res = await fetch(`${API_BASE_URL}/vision/walk`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image }),
+          body: JSON.stringify({ image, language: language || 'en-US' }),
           signal: controller.signal,
         });
         if (!res.ok) return null;

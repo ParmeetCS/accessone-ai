@@ -38,9 +38,11 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { useVisionStore, VisionMode } from '../store/visionStore';
 import { WalkingGuide } from '../components/vision/WalkingGuide';
 import { useUserStore } from '../store/userStore';
+import { useT } from '../i18n/translations';
 
 export const VisionScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
+  const { t } = useT();
   const [permission, requestPermission] = useCameraPermissions();
   const isFocused = useIsFocused();
   const cameraRef = useRef<any>(null);
@@ -234,7 +236,7 @@ export const VisionScreen: React.FC = () => {
               { color: currentMode === 'ocr' ? colors.onPrimary : colors.text, fontSize: scaleFont(12) },
             ]}
           >
-            Read Text (OCR)
+            {t('visionModeOcr')}
           </Text>
         </TouchableOpacity>
 
@@ -246,7 +248,7 @@ export const VisionScreen: React.FC = () => {
             },
           ]}
           onPress={() => setMode('describe')}
-          accessibilityLabel="Describe Surroundings Mode"
+          accessibilityLabel={t('visionModeDescribe')}
           accessibilityRole="tab"
           accessibilityState={{ selected: currentMode === 'describe' }}
         >
@@ -257,7 +259,7 @@ export const VisionScreen: React.FC = () => {
               { color: currentMode === 'describe' ? colors.onPrimary : colors.text, fontSize: scaleFont(12) },
             ]}
           >
-            Describe Surroundings
+            {t('visionModeDescribe')}
           </Text>
         </TouchableOpacity>
 
@@ -269,7 +271,7 @@ export const VisionScreen: React.FC = () => {
             },
           ]}
           onPress={() => setMode('objects')}
-          accessibilityLabel="Identify Objects Mode"
+          accessibilityLabel={t('visionModeObjects')}
           accessibilityRole="tab"
           accessibilityState={{ selected: currentMode === 'objects' }}
         >
@@ -280,7 +282,7 @@ export const VisionScreen: React.FC = () => {
               { color: currentMode === 'objects' ? colors.onPrimary : colors.text, fontSize: scaleFont(12) },
             ]}
           >
-            Identify Objects
+            {t('visionModeObjects')}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -290,7 +292,7 @@ export const VisionScreen: React.FC = () => {
         <View style={styles.speedLabelRow}>
           <Volume2 size={16} color={colors.primary} />
           <Text style={[styles.speedLabel, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
-            Speed
+            {t('visionSpeed')}
           </Text>
           <View style={styles.speedButtonGroup}>
             {[0.85, 1.0, 1.25, 1.5].map((rate) => (
@@ -341,7 +343,7 @@ export const VisionScreen: React.FC = () => {
               { color: isHighContrast ? colors.onPrimary : colors.text, fontSize: scaleFont(11) },
             ]}
           >
-            Contrast
+            {t('visionContrast')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -350,8 +352,8 @@ export const VisionScreen: React.FC = () => {
       {currentMode === 'describe' && (
         <View style={[styles.subModeBar, { backgroundColor: colors.surface, borderColor: colors.border }]} accessibilityRole="tablist">
           {([
-            { id: 'snapshot', label: 'Describe Scene' },
-            { id: 'walking', label: 'Walking Mode' },
+            { id: 'snapshot', label: t('visionSubDescribe') },
+            { id: 'walking', label: t('visionSubWalking') },
           ] as const).map((opt) => {
             const selected = describeSubMode === opt.id;
             return (
@@ -520,7 +522,7 @@ export const VisionScreen: React.FC = () => {
             <Camera size={20} color={colors.onPrimary} />
           )}
           <Text style={[styles.captureBtnText, { color: colors.onPrimary, fontSize: scaleFont(14) }]}>
-            {isScanning ? 'Analyzing...' : 'Capture & Analyze'}
+            {isScanning ? t('visionScanningBtn') : t('visionCaptureBtn')}
           </Text>
         </TouchableOpacity>
 
@@ -544,7 +546,7 @@ export const VisionScreen: React.FC = () => {
               { color: isLive ? colors.onPrimaryFixed : colors.text, fontSize: scaleFont(11) },
             ]}
           >
-            {isLive ? 'Live On' : 'Live'}
+            {isLive ? t('visionLiveOn') : t('visionLiveOff')}
           </Text>
         </TouchableOpacity>
 
@@ -556,12 +558,12 @@ export const VisionScreen: React.FC = () => {
           ]}
           onPress={handleUploadImage}
           disabled={isScanning}
-          accessibilityLabel="Upload photo from gallery"
+          accessibilityLabel={t('visionUploadBtn')}
           accessibilityRole="button"
         >
           <Upload size={18} color={colors.secondary} />
           <Text style={[styles.auxBtnText, { color: colors.text, fontSize: scaleFont(11) }]}>
-            Upload
+            {t('visionUploadBtn')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -649,14 +651,14 @@ export const VisionScreen: React.FC = () => {
                   <>
                     <VolumeX size={18} color="#FFFFFF" />
                     <Text style={[styles.readAloudBtnText, { color: '#FFFFFF', fontSize: scaleFont(14) }]}>
-                      Stop
+                      {t('visionStopSpeaking')}
                     </Text>
                   </>
                 ) : (
                   <>
                     <Volume2 size={18} color="#FFFFFF" />
                     <Text style={[styles.readAloudBtnText, { color: '#FFFFFF', fontSize: scaleFont(14) }]}>
-                      Read Aloud
+                      {t('visionReadAloud')}
                     </Text>
                   </>
                 )}
@@ -690,7 +692,7 @@ export const VisionScreen: React.FC = () => {
           <View style={[styles.transcriptionBox, { backgroundColor: colors.surfaceContainer, borderColor: colors.border }]}>
             <View style={styles.transcriptionTopRow}>
               <Text style={[styles.transcriptionLabel, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-                {currentMode === 'ocr' ? 'EXTRACTED TEXT' : currentMode === 'objects' ? 'OBJECTS RECOGNIZED' : 'SCENE DESCRIPTION'}
+                {currentMode === 'ocr' ? t('visionExtractedText') : currentMode === 'objects' ? t('visionObjectsRecognized') : t('visionSceneDescription')}
               </Text>
               <TouchableOpacity
                 onPress={handleCopy}
@@ -700,7 +702,7 @@ export const VisionScreen: React.FC = () => {
               >
                 {copied ? <Check size={14} color={colors.primary} /> : <Copy size={14} color={colors.primary} />}
                 <Text style={[styles.copyText, { color: colors.primary, fontSize: scaleFont(11) }]}>
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied ? t('copied') : t('copy')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -715,7 +717,7 @@ export const VisionScreen: React.FC = () => {
               <AlertTriangle size={18} color={colors.sos} style={styles.warningIcon} />
               <View style={styles.warningContent}>
                 <Text style={[styles.warningTitle, { color: colors.sos, fontSize: scaleFont(12) }]}>
-                  Safety Notice
+                  {t('visionSafetyNotice')}
                 </Text>
                 <Text style={[styles.warningBody, { color: colors.text, fontSize: scaleFont(12) }]}>
                   {activeResult.warningText}
@@ -738,10 +740,10 @@ export const VisionScreen: React.FC = () => {
         <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <ScanLine size={32} color={colors.primary} />
           <Text style={[styles.emptyTitle, { color: colors.text, fontSize: scaleFont(15) }]}>
-            Ready to Scan
+            {t('visionReadyTitle')}
           </Text>
           <Text style={[styles.emptySubtitle, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
-            Point your camera at a prescription label, document, or room and tap "Capture & Analyze", or tap "Upload" to analyze an existing photo.
+            {t('visionReadyDesc')}
           </Text>
         </View>
       )}

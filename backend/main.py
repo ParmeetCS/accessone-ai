@@ -117,7 +117,7 @@ class HearingTranscribeRequest(BaseModel):
 class SoundEventItem(BaseModel):
     id: str
     title: str
-    category: Literal["door", "alarm", "siren", "speech", "medical"]
+    category: Literal["door", "alarm", "siren", "speech", "footsteps", "car", "animal", "music", "medical"]
     direction: str
     angleDeg: int
     db: int
@@ -315,7 +315,8 @@ def process_ocr_mode(pil_img: Image.Image, np_img: np.ndarray, lux: int) -> Dict
         "entities": entities
     }
 
-def process_objects_mode(np_img: np.ndarray, lux: int) -> Dict[str, Any]:
+def process_objects_mode(np_img: np.ndarray, lux: int, language: str = "en-US") -> Dict[str, Any]:
+    lang = _normalize_vision_lang(language)
     model = get_yolo()
     objects = []
     
@@ -342,6 +343,26 @@ def process_objects_mode(np_img: np.ndarray, lux: int) -> Dict[str, Any]:
             print(f"[YOLO] Detection error: {e}")
 
     if not objects:
+        if lang == "hi":
+            return {
+                "result_text": "इस फ़्रेम में कोई स्पष्ट वस्तु पहचानी नहीं जा सकी।",
+                "confidence": 0.0,
+                "title": "कोई वस्तु नहीं मिली",
+                "category": "वस्तु पहचान",
+                "warning_text": None,
+                "objects_detected": [],
+                "limitations": "सुनिश्चित करें कि वस्तुएँ फ़्रेम के बीच में हों और रोशनी पर्याप्त हो।"
+            }
+        if lang == "pa":
+            return {
+                "result_text": "ਇਸ ਫਰੇਮ ਵਿੱਚ ਕੋਈ ਸਪਸ਼ਟ ਚੀਜ਼ ਪਛਾਣੀ ਨਹੀਂ ਜਾ ਸਕੀ।",
+                "confidence": 0.0,
+                "title": "ਕੋਈ ਚੀਜ਼ ਨਹੀਂ ਮਿਲੀ",
+                "category": "ਚੀਜ਼ ਪਛਾਣ",
+                "warning_text": None,
+                "objects_detected": [],
+                "limitations": "ਯਕੀਨੀ ਬਣਾਓ ਕਿ ਚੀਜ਼ਾਂ ਫਰੇਮ ਦੇ ਵਿਚਕਾਰ ਹਨ ਅਤੇ ਰੋਸ਼ਨੀ ਕਾਫ਼ੀ ਹੈ।"
+            }
         return {
             "result_text": "No distinct everyday objects identified with high certainty in this frame.",
             "confidence": 0.0,
@@ -353,24 +374,49 @@ def process_objects_mode(np_img: np.ndarray, lux: int) -> Dict[str, Any]:
         }
 
     # Format human-friendly summary
+    from backend.app.walking import _LABELS_HI, _LABELS_PA
+    pos_hi = {"left": "बाएँ", "right": "दाएँ", "center": "सामने"}
+    pos_pa = {"left": "ਖੱਬੇ", "right": "ਸੱਜੇ", "center": "ਸਾਹਮਣੇ"}
     summary_parts = []
     for obj in objects[:6]:
-        summary_parts.append(f"{obj['label']} on the {obj['position']} ({obj['confidence']}%)")
-    result_text = "Identified: " + ", ".join(summary_parts) + "."
+        raw_lbl = obj["label"].lower()
+        if lang == "hi":
+            lbl = _LABELS_HI.get(raw_lbl, obj["label"])
+            pos_str = pos_hi.get(obj["position"], obj["position"])
+            summary_parts.append(f"{pos_str} ओर {lbl} ({obj['confidence']}%)")
+        elif lang == "pa":
+            lbl = _LABELS_PA.get(raw_lbl, obj["label"])
+            pos_str = pos_pa.get(obj["position"], obj["position"])
+            summary_parts.append(f"{pos_str} ਵੱਲ {lbl} ({obj['confidence']}%)")
+        else:
+            summary_parts.append(f"{obj['label']} on the {obj['position']} ({obj['confidence']}%)")
+
+    if lang == "hi":
+        result_text = "पहचानी गई वस्तुएँ: " + ", ".join(summary_parts) + "।"
+        title = f"{len(objects)} वस्तुएँ पहचानी गईं"
+        cat = "स्थानिक वस्तु पहचान"
+    elif lang == "pa":
+        result_text = "ਪਛਾਣੀਆਂ ਗਈਆਂ ਚੀਜ਼ਾਂ: " + ", ".join(summary_parts) + "।"
+        title = f"{len(objects)} ਚੀਜ਼ਾਂ ਪਛਾਣੀਆਂ ਗਈਆਂ"
+        cat = "ਸਥਾਨਕ ਚੀਜ਼ ਪਛਾਣ"
+    else:
+        result_text = "Identified: " + ", ".join(summary_parts) + "."
+        title = f"{len(objects)} Object{'s' if len(objects) > 1 else ''} Identified"
+        cat = "Spatial Object Recognition"
 
     avg_conf = round(sum(o["confidence"] for o in objects) / len(objects), 1)
 
     return {
         "result_text": result_text,
         "confidence": avg_conf,
-        "title": f"{len(objects)} Object{'s' if len(objects) > 1 else ''} Identified",
-        "category": "Spatial Object Recognition",
+        "title": title,
+        "category": cat,
         "objects_detected": objects,
         "distance": "0.3 m - 2.5 m"
     }
 
-def process_scene_mode(np_img: np.ndarray, lux: int) -> Dict[str, Any]:
-    obj_data = process_objects_mode(np_img, lux)
+def process_scene_mode(np_img: np.ndarray, lux: int, language: str = "en-US") -> Dict[str, Any]:
+    obj_data = process_objects_mode(np_img, lux, language)
     objects = obj_data.get("objects_detected", [])
     
     hazards = []
@@ -518,18 +564,47 @@ def _encode_jpeg(img: Image.Image, max_side: int, quality: int) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _describe_with_gemini(pil_img: Image.Image, lux: int) -> Dict[str, Any]:
+def _normalize_vision_lang(language: Optional[str]) -> str:
+    raw = (language or "en-US").lower()
+    if raw.startswith("hi"):
+        return "hi"
+    if raw.startswith("pa"):
+        return "pa"
+    return "en"
+
+
+def _describe_with_gemini(pil_img: Image.Image, lux: int, language: str = "en-US") -> Dict[str, Any]:
     """
     Short, spoken-first scene description for blind and low-vision users:
-    one sentence, hazards first, positions as left/right/ahead.
+    one sentence, hazards first, positions as left/right/ahead, in English, Hindi, or Punjabi.
     """
+    lang = _normalize_vision_lang(language)
     lighting = "bright" if lux > 400 else ("moderate" if lux > 150 else "dim")
+    if lang == "hi":
+        lang_instruction = (
+            "Write your reply ONLY in natural, simple Hindi (Devanagari script), ready to be spoken aloud. "
+            "Use phrases like 'आगे', 'आपके बाएँ', 'आपके दाएँ', 'पास', 'दूर'."
+        )
+        title_str = "आसपास का दृश्य"
+    elif lang == "pa":
+        lang_instruction = (
+            "Write your reply ONLY in natural, simple Punjabi (Gurmukhi script ਪੰਜਾਬੀ), ready to be spoken aloud. "
+            "Use phrases like 'ਅੱਗੇ', 'ਤੁਹਾਡੇ ਖੱਬੇ', 'ਤੁਹਾਡੇ ਸੱਜੇ', 'ਨੇੜੇ', 'ਦੂਰ'."
+        )
+        title_str = "ਆਲੇ-ਦੁਆਲੇ ਦਾ ਦ੍ਰਿਸ਼"
+    else:
+        lang_instruction = (
+            "Write your reply in natural English, using 'ahead', 'on your left', 'on your right', 'close', 'far'."
+        )
+        title_str = "Surroundings"
+
     prompt = (
         "You help a blind person understand what is in front of them. "
         f"Lighting is {lighting}.\n"
-        "Reply with ONE short sentence of at most 20 words, ready to be spoken aloud:\n"
+        f"{lang_instruction}\n"
+        "Reply with ONE short sentence of at most 22 words, ready to be spoken aloud:\n"
         "- Mention any hazard or obstacle first (steps, cars, wet floor, sharp or hot objects).\n"
-        "- Then the 2-3 most important things and where they are, using 'ahead', 'on your left', 'on your right', 'close', 'far'.\n"
+        "- Then the 2-3 most important things and where they are.\n"
         "- Include short visible text only if it matters (signs, labels).\n"
         "No preamble like 'The image shows' or 'This is'. No markdown. Do not guess beyond what is clearly visible."
     )
@@ -537,17 +612,17 @@ def _describe_with_gemini(pil_img: Image.Image, lux: int) -> Dict[str, Any]:
         {"text": prompt},
         {"inline_data": {"mime_type": "image/jpeg", "data": _encode_jpeg(pil_img, 768, 80)}},
     ]
-    result = _gemini_generate(parts, max_tokens=80, timeout=12, temperature=0.2)
+    result = _gemini_generate(parts, max_tokens=110, timeout=12, temperature=0.2)
     if not result:
         return {"gemini_error": "Scene description is unavailable right now. Check the backend's Gemini key and network."}
     text, model_name = result
     text = re.sub(r"^(the image shows|this image shows|in this image,?|this is)\s+", "", text.strip(), flags=re.I)
     text = text[:1].upper() + text[1:] if text else text
-    print(f"[Gemini] Scene described using {model_name}")
+    print(f"[Gemini] Scene described ({lang}) using {model_name}")
     return {
         "result_text": text,
         "confidence": 94.0,
-        "title": "Surroundings",
+        "title": title_str,
         "category": "Gemini Vision AI",
         "distance": "Environmental overview",
         "limitations": f"Described by {model_name}. May miss small details.",
@@ -595,7 +670,7 @@ def _ocr_with_gemini(pil_img: Image.Image) -> Optional[str]:
     return text
 
 
-def process_describe_mode(pil_img: Image.Image, np_img: np.ndarray, lux: int) -> Dict[str, Any]:
+def process_describe_mode(pil_img: Image.Image, np_img: np.ndarray, lux: int, language: str = "en-US") -> Dict[str, Any]:
     """
     Describe Surroundings — Gemini Vision AI only. No YOLO fallback:
     scene understanding must be realtime AI, never heuristic mock data.
@@ -603,7 +678,7 @@ def process_describe_mode(pil_img: Image.Image, np_img: np.ndarray, lux: int) ->
     can surface an honest error to the user.
     """
     # Attempt Gemini multimodal description
-    gemini_result = _describe_with_gemini(pil_img, lux)
+    gemini_result = _describe_with_gemini(pil_img, lux, language)
     if gemini_result:
         return gemini_result
 
@@ -628,14 +703,15 @@ async def analyze_vision(req: VisionRequest):
 
     # 3. Process according to mode — all blocking ops run in thread pool
     mode = req.mode.lower()
+    lang = req.language or "en-US"
     if mode in ["ocr", "barcode"]:
         # run_windows_ocr calls subprocess.run (blocking) — offload to thread
         res_dict = await asyncio.to_thread(process_ocr_mode, pil_img, np_img, lux)
     elif mode == "objects":
-        res_dict = await asyncio.to_thread(process_objects_mode, np_img, lux)
+        res_dict = await asyncio.to_thread(process_objects_mode, np_img, lux, lang)
     elif mode == "describe":
         # Gemini multimodal only — no YOLO fallback
-        res_dict = await asyncio.to_thread(process_describe_mode, pil_img, np_img, lux)
+        res_dict = await asyncio.to_thread(process_describe_mode, pil_img, np_img, lux, lang)
         if "gemini_error" in res_dict:
             return VisionResponse(
                 success=False,
@@ -650,7 +726,7 @@ async def analyze_vision(req: VisionRequest):
                 lux=lux,
             )
     else:  # "scene"
-        res_dict = await asyncio.to_thread(process_scene_mode, np_img, lux)
+        res_dict = await asyncio.to_thread(process_scene_mode, np_img, lux, lang)
 
     processing_ms = int((time.time() - start_time) * 1000)
 
@@ -692,7 +768,7 @@ async def describe_surroundings_json(req: DescribeRequest):
     start_time = time.time()
     pil_img, np_img, _ = decode_and_validate_image(req.image)
     lux, _ = calculate_image_metrics(np_img)
-    res_dict = await asyncio.to_thread(process_describe_mode, pil_img, np_img, lux)
+    res_dict = await asyncio.to_thread(process_describe_mode, pil_img, np_img, lux, req.language or "en-US")
     processing_ms = int((time.time() - start_time) * 1000)
     if "gemini_error" in res_dict:
         return VisionResponse(
@@ -723,6 +799,7 @@ async def describe_surroundings_json(req: DescribeRequest):
 
 class WalkRequest(BaseModel):
     image: str = Field(..., description="Base64 camera frame from the walking user's phone")
+    language: Optional[str] = Field("en-US", description="Language code (en-US, hi-IN, pa-IN)")
 
 
 @app.post("/api/v1/vision/walk")
@@ -739,12 +816,12 @@ def vision_walk_guidance(req: WalkRequest):
         pil_img = pil_img.copy()
         pil_img.thumbnail((640, 640))
         np_img = np.array(pil_img)
-    return walk_guidance(pil_img, np_img, get_yolo(), _gemini_generate, _encode_jpeg)
+    return walk_guidance(pil_img, np_img, get_yolo(), _gemini_generate, _encode_jpeg, language=req.language or "en-US")
 
 
 @app.post("/api/v1/vision/describe/upload", response_model=VisionResponse)
 @app.post("/vision/describe/upload", response_model=VisionResponse)
-async def describe_surroundings_upload(file: UploadFile = File(...)):
+async def describe_surroundings_upload(file: UploadFile = File(...), language: str = Form("en-US")):
     """
     POST /api/v1/vision/describe/upload
     Accepts multipart/form-data image upload → returns accessibility scene description.
@@ -763,7 +840,7 @@ async def describe_surroundings_upload(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Invalid image file: {e}")
 
     lux, _ = calculate_image_metrics(np_img)
-    res_dict = await asyncio.to_thread(process_describe_mode, pil_img, np_img, lux)
+    res_dict = await asyncio.to_thread(process_describe_mode, pil_img, np_img, lux, language or "en-US")
     processing_ms = int((time.time() - start_time) * 1000)
     if "gemini_error" in res_dict:
         return VisionResponse(
@@ -880,6 +957,24 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
     # Ambient dB estimation with realistic mobile mic SPL reference
     decibels = max(28, min(108, int(20 * np.log10(rms + 1e-6) + 96)))
 
+    # Short-frame temporal envelope (~25 ms frames) for onset / steadiness analysis
+    frame_len = max(160, int(sample_rate * 0.025))
+    num_frames = max(1, len(samples_float) // frame_len)
+    trimmed = samples_float[: num_frames * frame_len].reshape(num_frames, frame_len)
+    frame_rms = np.sqrt(np.mean(trimmed**2, axis=1))
+    median_frame_rms = float(np.median(frame_rms)) + 1e-6
+    mean_frame_rms = float(np.mean(frame_rms)) + 1e-6
+    frame_cv = float(np.std(frame_rms)) / mean_frame_rms
+
+    # Count distinct transient spikes (> 2.2x median frame RMS, spaced >= 150 ms apart)
+    spike_indices: List[int] = []
+    for idx, val in enumerate(frame_rms):
+        if float(val) > max(0.015, median_frame_rms * 2.2):
+            if not spike_indices or (idx - spike_indices[-1]) >= 6:
+                spike_indices.append(idx)
+    spike_count = len(spike_indices)
+    zcr = float(np.mean(np.abs(np.diff(np.signbit(samples_float)))))
+
     # Compute FFT power spectrum (Hann window reduces spectral leakage)
     window = np.hanning(len(samples_float)).astype(np.float32)
     fft_vals = np.abs(np.fft.rfft(samples_float * window))
@@ -894,13 +989,15 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
     # Transient crest factor (peak amplitude vs RMS)
     crest_factor = peak_amp / (rms + 1e-6)
 
-    # Human speech frequency band energy ratio (250Hz - 3800Hz)
-    speech_band_mask = (freqs >= 250) & (freqs <= 3800)
-    speech_energy = float(np.sum(fft_vals[speech_band_mask]**2))
+    # Frequency band energy ratios
     total_energy = float(np.sum(fft_vals**2)) + 1e-6
-    speech_energy_ratio = speech_energy / total_energy
+    sub_bass_ratio = float(np.sum(fft_vals[(freqs >= 40) & (freqs <= 220)]**2)) / total_energy
+    low_mid_ratio = float(np.sum(fft_vals[(freqs > 220) & (freqs <= 600)]**2)) / total_energy
+    speech_band_ratio = float(np.sum(fft_vals[(freqs >= 250) & (freqs <= 3800)]**2)) / total_energy
+    treble_ratio = float(np.sum(fft_vals[(freqs > 3500) & (freqs <= 7500)]**2)) / total_energy
+
     is_speech_candidate = bool(
-        (speech_energy_ratio > 0.35)
+        (speech_band_ratio > 0.35)
         and (decibels >= 32 or peak_amp >= 0.015)
         and (prominence < 25)
     )
@@ -921,7 +1018,7 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "time": now_time,
         })
     # 2. Emergency Siren: 650 - 1650 Hz strong tonal peak
-    elif 650 <= peak_freq <= 1650 and prominence > 6.5 and decibels >= 56:
+    elif 650 <= peak_freq <= 1650 and prominence > 6.5 and decibels >= 56 and frame_cv < 0.70:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": f"Emergency Siren Alert ({int(peak_freq)}Hz)",
@@ -932,8 +1029,36 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "confidence": min(0.96, round(float(prominence / 18.0), 2)),
             "time": now_time,
         })
-    # 3. Door Knock: low-frequency percussive impulse burst with rapid crest factor
-    elif 70 <= peak_freq <= 340 and crest_factor >= 4.0 and decibels >= 42:
+    # 3. Music is Playing: rich full-spectrum sustained bass + mid + treble harmony
+    elif sub_bass_ratio >= 0.10 and speech_band_ratio >= 0.25 and treble_ratio >= 0.04 and frame_cv < 0.65 and decibels >= 42:
+        events.append({
+            "id": f"s-{uuid.uuid4().hex[:6]}",
+            "title": "Music is Playing",
+            "category": "music",
+            "direction": "Room Ambient (135°)",
+            "angleDeg": 135,
+            "db": decibels,
+            "confidence": min(0.90, round(float(0.65 + treble_ratio), 2)),
+            "time": now_time,
+        })
+    # 4. Car Sound: continuous engine/road rumble OR narrowband vehicle horn
+    elif (
+        (sub_bass_ratio > 0.50 and frame_cv < 0.45 and treble_ratio < 0.08 and decibels >= 42)
+        or (380 <= peak_freq <= 620 and prominence > 7.0 and frame_cv < 0.55 and treble_ratio < 0.04 and decibels >= 52)
+    ):
+        horn_note = "Horn" if peak_freq >= 380 else "Engine / Traffic"
+        events.append({
+            "id": f"s-{uuid.uuid4().hex[:6]}",
+            "title": f"Car Sound ({horn_note})",
+            "category": "car",
+            "direction": "Roadside (65°)",
+            "angleDeg": 65,
+            "db": decibels,
+            "confidence": min(0.92, round(max(sub_bass_ratio, prominence / 16.0), 2)),
+            "time": now_time,
+        })
+    # 5. Door Knock: 1-3 sharp isolated percussive knock impulses with very high crest factor
+    elif 70 <= peak_freq <= 340 and crest_factor >= 5.2 and 1 <= spike_count <= 3 and decibels >= 45:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": "Door Knock / Entry Alert",
@@ -942,6 +1067,30 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "angleDeg": 280,
             "db": decibels,
             "confidence": min(0.93, round(float(crest_factor / 7.5), 2)),
+            "time": now_time,
+        })
+    # 6. Someone is Walking (Footsteps): rhythmic low-mid percussive pulses
+    elif (sub_bass_ratio + low_mid_ratio) > 0.45 and 2 <= spike_count <= 12 and crest_factor >= 2.4 and zcr < 0.14 and decibels >= 36:
+        events.append({
+            "id": f"s-{uuid.uuid4().hex[:6]}",
+            "title": "Someone is Walking",
+            "category": "footsteps",
+            "direction": "Hallway (210°)",
+            "angleDeg": 210,
+            "db": decibels,
+            "confidence": min(0.90, round(float(0.60 + spike_count * 0.04), 2)),
+            "time": now_time,
+        })
+    # 7. Animal Sound (bark / meow / bird chirp): bursty harmonic calls
+    elif 450 <= peak_freq <= 4800 and prominence > 4.8 and frame_cv >= 0.45 and spike_count >= 1 and decibels >= 42:
+        events.append({
+            "id": f"s-{uuid.uuid4().hex[:6]}",
+            "title": "Animal Sound",
+            "category": "animal",
+            "direction": "Exterior (315°)",
+            "angleDeg": 315,
+            "db": decibels,
+            "confidence": min(0.89, round(float(prominence / 14.0), 2)),
             "time": now_time,
         })
 
@@ -1085,16 +1234,16 @@ def transcribe_hearing_audio(req: HearingTranscribeRequest):
             except Exception as e:
                 print(f"[Hearing API] ASR invocation failed: {e}")
 
-        # Add a live speech vector event if speech was transcribed so SoundRadar updates dynamically
-        if transcript and not sound_events:
+        # Add "Someone is Speaking" sound event when voice is transcribed or detected clearly
+        if (transcript or (is_speech_candidate and decibels >= 38)) and not sound_events:
             sound_events.append(SoundEventItem(
                 id=f"sp-{uuid.uuid4().hex[:6]}",
-                title=f"Voice ({decibels} dB)",
+                title="Someone is Speaking",
                 category="speech",
                 direction="Front Field (0°)",
                 angleDeg=0,
                 db=decibels,
-                confidence=round((confidence or 90.0) / 100.0, 2),
+                confidence=round((confidence or 88.0) / 100.0, 2),
                 time=time.strftime("%I:%M %p"),
             ))
 
@@ -1277,6 +1426,6 @@ async def health_check():
         "neuralEngine": "Local Neural YOLOv8 + Windows Native OCR",
         "speechRecognition": "Google Cloud Multilingual ASR Engine + Spectral Sound Event Classifier",
         "signLanguageEngine": "Sign Kit: ISL gloss + Y-Bot avatar + MediaPipe KNN recognizer",
-        "supportedLanguages": ["en-US", "es-ES", "hi-IN", "ta-IN", "fr-FR", "de-DE"],
+        "supportedLanguages": ["en-US", "hi-IN", "pa-IN", "es-ES", "ta-IN", "fr-FR", "de-DE"],
         "timestamp": time.time()
     }

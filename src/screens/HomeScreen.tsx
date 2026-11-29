@@ -33,10 +33,16 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 import { featuresFor, disabilityLabels } from '../constants/disabilities';
 import { WaveformBar } from '../components/WaveformBar';
+import { AppLogo } from '../components/AppLogo';
+import { APP_LANGUAGES, normalizeAppLanguage, useT } from '../i18n/translations';
 
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { colors, fontScale, scaleFont, isHighContrast, toggleHighContrast, cycleFontScale } = useAppTheme();
+  const { t } = useT();
+  const language = useUserStore((s) => s.language);
+  const setLanguage = useUserStore((s) => s.setLanguage);
+  const activeLang = normalizeAppLanguage(language);
 
   const displayName = useUserStore((s) => s.displayName);
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
@@ -145,7 +151,7 @@ export const HomeScreen: React.FC = () => {
             </Text>
           </View>
         </View>
-        <ShieldCheck size={20} color={colors.primary} />
+        <AppLogo size={34} borderRadius={9} />
       </View>
 
       {/* 2. Personalized Greeting & Micro Accessibility Bar */}
@@ -159,18 +165,18 @@ export const HomeScreen: React.FC = () => {
           <TouchableOpacity
             style={{ flex: 1 }}
             onPress={() => navigation.navigate('Settings')}
-            accessibilityLabel={`Welcome back, ${displayName.split(' ')[0]}. Tap to view or calibrate profile`}
+            accessibilityLabel={`${t('helloPrefix')}, ${displayName.split(' ')[0]}`}
             accessibilityRole="button"
           >
             <Text style={[styles.portalTag, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
-              {'Signed in'}
+              {t('homeActiveProfile')}
             </Text>
             <Text style={[styles.greetingHeading, { color: colors.text, fontSize: scaleFont(22) }]}>
-              Welcome back, {displayName ? displayName.split(' ')[0] : 'Patient'}
+              {t('helloPrefix')}, {displayName && displayName !== 'Guest Patient' ? displayName.split(' ')[0] : t('guestName')}
             </Text>
             {!!disabilities?.length && (
               <Text style={{ color: colors.textMuted, fontSize: scaleFont(12), marginTop: 4 }} numberOfLines={2}>
-                Set up for: {disabilityLabels(disabilities)}
+                {disabilityLabels(disabilities)}
               </Text>
             )}
           </TouchableOpacity>
@@ -182,6 +188,43 @@ export const HomeScreen: React.FC = () => {
           >
             <Text style={[styles.avatarText, { color: colors.onPrimary }]}>{getInitials(displayName)}</Text>
           </TouchableOpacity>
+        </View>
+
+        {/* Quick Language Strip (English / हिन्दी / ਪੰਜਾਬੀ) */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+          <Text style={{ color: colors.textMuted, fontSize: scaleFont(11), fontWeight: '600', marginRight: 2 }}>
+            {t('homeLanguageLabel')}:
+          </Text>
+          {APP_LANGUAGES.map((item) => {
+            const selected = activeLang === item.code;
+            return (
+              <TouchableOpacity
+                key={item.code}
+                onPress={() => setLanguage(item.code)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  backgroundColor: selected ? colors.primary : colors.surfaceContainerLow,
+                  borderColor: selected ? colors.primary : colors.border,
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${item.label} (${item.nativeLabel})`}
+              >
+                <Text
+                  style={{
+                    color: selected ? colors.onPrimary : colors.text,
+                    fontSize: scaleFont(11),
+                    fontWeight: selected ? '700' : '500',
+                  }}
+                >
+                  {item.nativeLabel}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* Micro-adjustment accessibility bar */}
@@ -266,10 +309,10 @@ export const HomeScreen: React.FC = () => {
               </View>
               <View>
                 <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(17) }]}>
-                  Vision Assist
+                  {t('homeToolVisionTitle')}
                 </Text>
                 <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
-                  Optical Telemetry & OCR
+                  {t('homeToolVisionSub')}
                 </Text>
               </View>
             </View>
@@ -281,7 +324,7 @@ export const HomeScreen: React.FC = () => {
                 ]}
               />
               <Text style={[styles.readyText, { color: colors.onPrimaryFixed, fontSize: scaleFont(11) }]}>
-                {telemetry.cameraPermission === 'Granted' ? 'Camera Ready' : 'Permission Required'}
+                {telemetry.cameraPermission === 'Granted' ? t('ready') : 'Permission Required'}
               </Text>
             </View>
           </View>
@@ -291,26 +334,26 @@ export const HomeScreen: React.FC = () => {
               <View style={styles.hudBadge}>
                 <CheckCircle2 size={13} color={colors.primary} />
                 <Text style={[styles.hudText, { color: colors.text, fontSize: scaleFont(11) }]}>
-                  Real-time OCR • Text-to-Speech active
+                  Real-time OCR • TTS ({APP_LANGUAGES.find((l) => l.code === activeLang)?.nativeLabel})
                 </Text>
               </View>
             </View>
           </View>
 
           <Text style={[styles.cardDesc, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-            High-precision optical recognition for prescriptions, documents, and room navigation with instant voice readouts.
+            {t('homeToolVisionSub')}
           </Text>
 
           <TouchableOpacity
             style={[styles.launchBtn, { backgroundColor: colors.primary }]}
             onPress={() => navigation.navigate('Vision')}
-            accessibilityLabel="Launch Vision Assist module"
+            accessibilityLabel={t('homeToolVisionTitle')}
             accessibilityHint="Opens live camera for optical OCR and scene narration"
             accessibilityRole="button"
           >
             <Eye size={18} color={colors.onPrimary} />
             <Text style={[styles.launchBtnText, { color: colors.onPrimary, fontSize: scaleFont(14) }]}>
-              Launch Vision Assist
+              {t('homeToolVisionTitle')}
             </Text>
             <ArrowRight size={16} color={colors.onPrimary} />
           </TouchableOpacity>
@@ -327,10 +370,10 @@ export const HomeScreen: React.FC = () => {
               </View>
               <View>
                 <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(17) }]}>
-                  Hearing Assist
+                  {t('homeToolHearingTitle')}
                 </Text>
                 <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
-                  Acoustic Spectrum & Captions
+                  {t('homeToolHearingSub')}
                 </Text>
               </View>
             </View>
@@ -342,7 +385,7 @@ export const HomeScreen: React.FC = () => {
                 ]}
               />
               <Text style={[styles.readyText, { color: colors.onSecondaryContainer, fontSize: scaleFont(11) }]}>
-                {telemetry.micPermission === 'Granted' ? 'Mic Ready' : 'Permission Required'}
+                {telemetry.micPermission === 'Granted' ? t('ready') : 'Permission Required'}
               </Text>
             </View>
           </View>
@@ -350,29 +393,29 @@ export const HomeScreen: React.FC = () => {
           <View style={[styles.spectrumContainer, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border }]}>
             <View style={styles.spectrumTop}>
               <Text style={[styles.spectrumStatus, { color: colors.textSecondary, fontSize: scaleFont(11) }]}>
-                Acoustic Processing: Online
+                {t('online')} • {APP_LANGUAGES.find((l) => l.code === activeLang)?.nativeLabel}
               </Text>
               <Text style={[styles.spectrumMode, { color: colors.primary, fontSize: scaleFont(11) }]}>
-                Clear Speech
+                {t('hearingLiveBadge')}
               </Text>
             </View>
             <WaveformBar isActive={true} color={colors.primary} barCount={18} height={28} />
           </View>
 
           <Text style={[styles.cardDesc, { color: colors.textSecondary, fontSize: scaleFont(13) }]}>
-            Live conversational transcription, environmental sound detection, and synchronized vibrotactile haptics.
+            {t('homeToolHearingSub')}
           </Text>
 
           <TouchableOpacity
             style={[styles.launchBtn, { backgroundColor: colors.primary }]}
             onPress={() => navigation.navigate('Hearing')}
-            accessibilityLabel="Start listening in Hearing Assist"
+            accessibilityLabel={t('hearingStartBtn')}
             accessibilityHint="Opens live speech caption stream and acoustic radar"
             accessibilityRole="button"
           >
             <Ear size={18} color={colors.onPrimary} />
             <Text style={[styles.launchBtnText, { color: colors.onPrimary, fontSize: scaleFont(14) }]}>
-              Start Listening
+              {t('hearingStartBtn')}
             </Text>
             <ArrowRight size={16} color={colors.onPrimary} />
           </TouchableOpacity>
@@ -389,10 +432,10 @@ export const HomeScreen: React.FC = () => {
               </View>
               <View>
                 <Text style={[styles.cardTitle, { color: colors.text, fontSize: scaleFont(17) }]}>
-                  Sign Bridge
+                  {t('homeToolBridgeTitle')}
                 </Text>
                 <Text style={[styles.cardSubtitle, { color: colors.textMuted, fontSize: scaleFont(12) }]}>
-                  Voice ↔ Sign & Text → Sign
+                  {t('homeToolBridgeSub')}
                 </Text>
               </View>
             </View>

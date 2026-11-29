@@ -1,6 +1,18 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Bell, DoorOpen, Activity, User, Radio, Volume2, Siren } from 'lucide-react-native';
+import {
+  Bell,
+  DoorOpen,
+  Activity,
+  User,
+  Radio,
+  Siren,
+  MessageSquare,
+  Footprints,
+  Car,
+  PawPrint,
+  Headphones,
+} from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { SoundRadarEvent } from '../store/hearingStore';
 
@@ -24,17 +36,16 @@ export const SoundRadar: React.FC<SoundRadarProps> = ({
 }) => {
   const { colors, scaleFont } = useAppTheme();
 
-  // Deduplicate by category keeping most recent up to 4 blips on the radar disc
-  const visibleEvents = events.slice(0, 4);
+  // Keep most recent up to 5 blips on the radar disc
+  const visibleEvents = events.slice(0, 5);
 
   const getBlipStyle = (ev: SoundRadarEvent, index: number) => {
-    // Spread overlapping angles slightly if two events share the exact same degree
-    const rad = (((ev.angleDeg ?? 0) + index * 12) - 90) * (Math.PI / 180);
+    const rad = (((ev.angleDeg ?? 0) + index * 10) - 90) * (Math.PI / 180);
     const r = ev.category === 'speech' ? BLIP_RADIUS * 0.72 : BLIP_RADIUS;
     const cx = DISC_SIZE / 2 + Math.cos(rad) * r;
     const cy = DISC_SIZE / 2 + Math.sin(rad) * r;
     return {
-      left: cx - 16,
+      left: cx - 18,
       top: cy - 16,
     };
   };
@@ -42,16 +53,24 @@ export const SoundRadar: React.FC<SoundRadarProps> = ({
   const getCategoryMeta = (cat: SoundRadarEvent['category']) => {
     switch (cat) {
       case 'alarm':
-        return { bg: colors.sos, fg: colors.onSos, short: 'Alarm', icon: <Bell size={11} color={colors.onSos} /> };
+        return { bg: colors.sos, short: 'Alarm', icon: <Bell size={11} color={colors.onSos} /> };
       case 'siren':
-        return { bg: colors.sos, fg: colors.onSos, short: 'Siren', icon: <Siren size={11} color={colors.onSos} /> };
+        return { bg: colors.sos, short: 'Siren', icon: <Siren size={11} color={colors.onSos} /> };
       case 'door':
-        return { bg: '#D97706', fg: '#FFFFFF', short: 'Door', icon: <DoorOpen size={11} color="#FFFFFF" /> };
+        return { bg: '#D97706', short: 'Door', icon: <DoorOpen size={11} color="#FFFFFF" /> };
+      case 'footsteps':
+        return { bg: '#0284C7', short: 'Walk', icon: <Footprints size={11} color="#FFFFFF" /> };
+      case 'car':
+        return { bg: '#EA580C', short: 'Car', icon: <Car size={11} color="#FFFFFF" /> };
+      case 'animal':
+        return { bg: '#9333EA', short: 'Animal', icon: <PawPrint size={11} color="#FFFFFF" /> };
+      case 'music':
+        return { bg: '#0D9488', short: 'Music', icon: <Headphones size={11} color="#FFFFFF" /> };
       case 'medical':
-        return { bg: colors.secondary, fg: colors.surface, short: 'Med', icon: <Activity size={11} color={colors.surface} /> };
+        return { bg: colors.secondary, short: 'Med', icon: <Activity size={11} color={colors.surface} /> };
       case 'speech':
       default:
-        return { bg: colors.primary, fg: colors.onPrimary, short: 'Voice', icon: <Volume2 size={11} color={colors.onPrimary} /> };
+        return { bg: colors.primary, short: 'Voice', icon: <MessageSquare size={11} color={colors.onPrimary} /> };
     }
   };
 
@@ -84,13 +103,12 @@ export const SoundRadar: React.FC<SoundRadarProps> = ({
             },
           ]}
         >
-          {activeAlert ? 'ALERT' : isListening ? (isSpeechActive ? 'VOICE' : 'LIVE') : 'STANDBY'}
+          {activeAlert ? 'DETECTED' : isListening ? (isSpeechActive ? 'VOICE' : 'LIVE') : 'STANDBY'}
         </Text>
       </View>
 
       {/* Radar Disc View */}
       <View style={styles.discContainer}>
-        {/* Concentric circles */}
         <View style={[styles.ringOuter, { borderColor: isListening ? colors.primaryFixedDim : colors.border }]} />
         <View style={[styles.ringMiddle, { borderColor: colors.border }]} />
         <View
@@ -102,7 +120,6 @@ export const SoundRadar: React.FC<SoundRadarProps> = ({
           ]}
         />
 
-        {/* Compass Cardinal Points */}
         <Text style={[styles.cardinalText, styles.cardinalN, { color: colors.textMuted }]}>N</Text>
         <Text style={[styles.cardinalText, styles.cardinalS, { color: colors.textMuted }]}>S</Text>
         <Text style={[styles.cardinalText, styles.cardinalW, { color: colors.textMuted }]}>W</Text>
@@ -132,7 +149,7 @@ export const SoundRadar: React.FC<SoundRadarProps> = ({
               activeOpacity={0.8}
             >
               <View style={[styles.blipIconCircle, { backgroundColor: meta.bg }]}>{meta.icon}</View>
-              <Text style={[styles.blipLabel, { backgroundColor: colors.surface, color: meta.bg }]}>
+              <Text style={[styles.blipLabel, { backgroundColor: colors.surface, color: meta.bg }]} numberOfLines={1}>
                 {meta.short} {ev.db}dB
               </Text>
             </TouchableOpacity>
@@ -156,7 +173,7 @@ export const SoundRadar: React.FC<SoundRadarProps> = ({
         />
         <Text style={[styles.footerText, { color: colors.textSecondary, fontSize: scaleFont(11) }]} numberOfLines={1}>
           {visibleEvents.length > 0
-            ? `${events.length} Event${events.length === 1 ? '' : 's'} Tracked`
+            ? `${events.length} Sound${events.length === 1 ? '' : 's'} Tracked`
             : isListening
             ? 'Scanning 360° Audio...'
             : 'No Alerts Tracked'}
@@ -257,7 +274,7 @@ const styles = StyleSheet.create({
   },
   blipItem: {
     position: 'absolute',
-    width: 32,
+    width: 36,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 20,

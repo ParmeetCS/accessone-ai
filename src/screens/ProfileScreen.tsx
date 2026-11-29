@@ -27,13 +27,19 @@ import {
   ShieldCheck,
   Mic,
   Sparkles,
+  Globe,
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore, SensoryProfileType } from '../store/userStore';
 import { DisabilityProfileCard } from '../components/onboarding/DisabilityProfileCard';
+import { APP_LANGUAGES, normalizeAppLanguage, useT } from '../i18n/translations';
 
 export const ProfileScreen: React.FC = () => {
   const { colors, fontScale, scaleFont, isHighContrast, toggleHighContrast, setFontScale } = useAppTheme();
+  const { t } = useT();
+  const language = useUserStore((s) => s.language);
+  const setLanguage = useUserStore((s) => s.setLanguage);
+  const activeLang = normalizeAppLanguage(language);
 
   const user = useUserStore((s) => s.user);
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
@@ -248,11 +254,64 @@ export const ProfileScreen: React.FC = () => {
       {/* Disability profile, guardian and NGO (from onboarding) */}
       <DisabilityProfileCard />
 
+      {/* App Language Selection (English / Hindi / Punjabi) */}
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.cardHeaderRow}>
+          <View style={styles.settingIconGroup}>
+            <Globe size={18} color={colors.primary} />
+            <Text style={[styles.cardHeading, { color: colors.text, fontSize: scaleFont(15) }]}>
+              {t('settingsLanguageTitle')}
+            </Text>
+          </View>
+          <Text style={[styles.speedRateTag, { color: colors.primary, fontSize: scaleFont(12) }]}>
+            {APP_LANGUAGES.find((l) => l.code === activeLang)?.nativeLabel}
+          </Text>
+        </View>
+
+        <Text style={[styles.settingDesc, { color: colors.textSecondary, fontSize: scaleFont(12) }]}>
+          {t('settingsLanguageSub')}
+        </Text>
+
+        <View style={styles.speedButtonsRow}>
+          {APP_LANGUAGES.map((langOpt) => {
+            const isSelected = activeLang === langOpt.code;
+            return (
+              <TouchableOpacity
+                key={langOpt.code}
+                style={[
+                  styles.speedSelectBtn,
+                  isSelected
+                    ? { backgroundColor: colors.primary, borderColor: colors.primary }
+                    : { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border },
+                ]}
+                onPress={() => setLanguage(langOpt.code)}
+                accessibilityLabel={`Select language ${langOpt.label} (${langOpt.nativeLabel})`}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+              >
+                <Text
+                  style={[
+                    styles.speedSelectBtnText,
+                    {
+                      color: isSelected ? colors.onPrimary : colors.text,
+                      fontWeight: isSelected ? '700' : '500',
+                      fontSize: scaleFont(13),
+                    },
+                  ]}
+                >
+                  {langOpt.nativeLabel}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
       {/* 4. Display & Typography Preferences */}
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.cardHeaderRow}>
           <Text style={[styles.cardHeading, { color: colors.text, fontSize: scaleFont(15) }]}>
-            Display & Typography
+            {t('settingsDisplayTitle')}
           </Text>
         </View>
 
