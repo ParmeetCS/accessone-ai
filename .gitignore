@@ -15,3 +15,9 @@ npm-debug.*
 .env.development.local
 .env.test.local
 .env.production.local
+
+# Python & IDE caches
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
