@@ -1,7 +1,7 @@
 /**
  * AccessOne AI - Centralized Speech Recognition & Microphone Service
- * Manages microphone capture lifecycle, audio permissions, and speech-to-text integration
- * Reused across Hearing Assist and Bridge Communication modules.
+ * Manages microphone capture lifecycle, live acoustic metering, VAD phrase segmentation,
+ * audio permissions, and backend speech-to-text + environmental sound event detection.
  */
 
 import { Platform } from 'react-native';
@@ -9,16 +9,17 @@ import {
   requestRecordingPermissionsAsync,
   getRecordingPermissionsAsync,
   setAudioModeAsync,
-  RecordingPresets,
 } from 'expo-audio';
 import AudioModule from 'expo-audio/build/AudioModule';
-import type { AudioRecorder } from 'expo-audio';
+import type { AudioRecorder, RecordingOptions } from 'expo-audio';
+import { readAsStringAsync, deleteAsync } from 'expo-file-system/legacy';
 import { api, HearingTranscribeResponse, HearingSoundEvent } from './api';
+import { phraseListener } from './phraseListener';
 
 export type RecognitionState = 'idle' | 'recording' | 'paused' | 'transcribing' | 'error';
 
 export interface SpeechRecognitionEvent {
-  type: 'transcript' | 'sound_event' | 'telemetry' | 'state_change' | 'error';
+  type: 'transcript' | 'sound_event' | 'telemetry' | 'state_change' | 'interim' | 'error';
   state?: RecognitionState;
   transcript?: string;
   isFinal?: boolean;
@@ -27,6 +28,9 @@ export interface SpeechRecognitionEvent {
   language?: string;
   soundEvents?: HearingSoundEvent[];
   decibels?: number;
+  level?: number;
+  isSpeaking?: boolean;
+  interimText?: string | null;
   error?: string;
 }
 
@@ -41,29 +45,61 @@ export interface StartListeningOptions {
   intervalMs?: number;
 }
 
+// Voice-optimised recording with metering enabled for live dB & VAD segmentation
+const VOICE_OPTIONS: RecordingOptions = {
+  extension: '.m4a',
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 32000,
+  isMeteringEnabled: true,
+  android: { outputFormat: 'mpeg4', audioEncoder: 'aac' },
+  ios: {
+    outputFormat: 'aac ',
+    audioQuality: 64,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: { mimeType: 'audio/webm', bitsPerSecond: 32000 },
+} as RecordingOptions;
+
+const METER_POLL_MS = 100;
+const END_SILENCE_MS = 650;    // pause duration that finalizes a phrase immediately
+const MIN_SPEECH_MS = 220;     // ignore clicks/pops shorter than this
+const MAX_PHRASE_MS = 5200;    // cut long monologues so captions appear live
+const IDLE_RESET_MS = 7000;    // periodically reset silent buffer so files stay tiny
+const SPEECH_MARGIN_DB = 10;   // dB above adaptive ambient noise floor
+const ABS_MIN_SPEECH_DB = -52; // minimum dBFS threshold for speech/sound activity
+
 class SpeechRecognitionService {
   private recorder: AudioRecorder | null = null;
   private state: RecognitionState = 'idle';
   private currentLanguage = 'en-US';
   private currentSessionId: string | null = null;
   private continuous = false;
-  private intervalMs = 4500;
-  private sliceTimer: any = null;
+  private intervalMs = 3000;
+
+  // Live metering & VAD state
+  private meterTimer: ReturnType<typeof setInterval> | null = null;
+  private cutting = false;
+  private noiseFloor = -58;
+  private speechStartedAt = 0;
+  private speechMs = 0;
+  private lastSpeechAt = 0;
+  private meteringSeen = false;
+  private inFlightUploads = 0;
+
   private listeners: Set<(event: SpeechRecognitionEvent) => void> = new Set();
-  private isProcessingChunk = false;
   private webMediaRecorder: any = null;
   private webStream: any = null;
   private webAudioChunks: Blob[] = [];
+  private webSliceTimer: any = null;
   private owner: RecognitionOwner | null = null;
 
   constructor() {
     this.configureAudioSession();
   }
 
-  /**
-   * Safe audio mode configuration:
-   * Explicitly disables background recording (shouldPlayInBackground: false)
-   */
   private async configureAudioSession(): Promise<void> {
     try {
       if (Platform.OS !== 'web') {
@@ -79,9 +115,6 @@ class SpeechRecognitionService {
     }
   }
 
-  /**
-   * Check microphone permission status.
-   */
   async checkPermissions(): Promise<{ granted: boolean; canAskAgain: boolean; status: string }> {
     try {
       if (Platform.OS === 'web') {
@@ -103,9 +136,6 @@ class SpeechRecognitionService {
     }
   }
 
-  /**
-   * Request microphone permission explicitly from the user.
-   */
   async requestPermissions(): Promise<{ granted: boolean; status: string }> {
     try {
       if (Platform.OS === 'web') {
@@ -128,9 +158,6 @@ class SpeechRecognitionService {
     }
   }
 
-  /**
-   * Check if microphone hardware is available on the device.
-   */
   async isMicrophoneAvailable(): Promise<boolean> {
     if (Platform.OS === 'web') {
       return !!(navigator?.mediaDevices?.getUserMedia);
@@ -139,37 +166,22 @@ class SpeechRecognitionService {
     return perm.status !== 'unavailable';
   }
 
-  /**
-   * Current recognition state.
-   */
   getState(): RecognitionState {
     return this.state;
   }
 
-  /**
-   * Module that currently owns (or last owned) the microphone session.
-   */
   getOwner(): RecognitionOwner | null {
     return this.owner;
   }
 
-  /**
-   * Current language.
-   */
   getLanguage(): string {
     return this.currentLanguage;
   }
 
-  /**
-   * Set target transcription language.
-   */
   setLanguage(lang: string): void {
     this.currentLanguage = lang;
   }
 
-  /**
-   * Subscribe to speech recognition events.
-   */
   addListener(listener: (event: SpeechRecognitionEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -194,9 +206,7 @@ class SpeechRecognitionService {
   }
 
   /**
-   * Starts microphone capture and speech recognition.
-   * In continuous mode (Hearing Assist), cycles audio intervals and streams transcripts.
-   * In single-shot mode (Bridge Communication), records until paused or stopped.
+   * Starts microphone capture and live speech recognition.
    */
   async startListening(options: StartListeningOptions = {}): Promise<boolean> {
     try {
@@ -208,17 +218,18 @@ class SpeechRecognitionService {
           this.setState('error');
           this.notify({
             type: 'error',
-            error: 'Microphone permission denied. Please grant microphone access in settings.',
+            error: 'Microphone permission denied. Please grant microphone access in device settings.',
           });
           return false;
         }
       }
 
-      // 2. If another module is mid-session, end it cleanly so its UI resets
-      //    (e.g. Hearing continuous captions interrupted by a Bridge recording).
+      // 2. Release any conflicting mic session (including SignKit's phraseListener)
+      if (phraseListener.isRunning()) {
+        await phraseListener.stop();
+      }
       if (this.state !== 'idle') {
-        this.clearSliceTimer();
-        this.setState('idle');
+        await this.cleanup();
       }
       this.owner = options.owner || null;
 
@@ -228,21 +239,24 @@ class SpeechRecognitionService {
       this.currentLanguage = options.language || this.currentLanguage;
       this.currentSessionId = options.sessionId || null;
       this.continuous = options.continuous ?? false;
-      this.intervalMs = options.intervalMs || 4500;
+      this.intervalMs = options.intervalMs || 3000;
+      this.noiseFloor = -58;
+      this.meteringSeen = false;
+      this.cutting = false;
 
-
-      // 3. Initialize and start recording
+      // 4. Initialize and start recording
       if (Platform.OS === 'web') {
         await this.startWebRecording();
+        this.setState('recording');
+        if (this.continuous) {
+          this.scheduleWebSlice();
+        }
       } else {
         await this.startNativeRecording();
-      }
-
-      this.setState('recording');
-
-      // 4. Schedule continuous slices if continuous mode is active
-      if (this.continuous) {
-        this.scheduleNextSlice();
+        this.setState('recording');
+        if (this.continuous) {
+          this.startMeterLoop();
+        }
       }
 
       return true;
@@ -258,19 +272,170 @@ class SpeechRecognitionService {
   }
 
   private async startNativeRecording(): Promise<void> {
-    try {
-      if (this.recorder) {
-        await this.stopNativeRecorder();
-      }
+    if (this.recorder) {
+      await this.stopNativeRecorder();
+    }
 
-      this.recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY) as AudioRecorder;
-      if (this.recorder) {
-        await this.recorder.prepareToRecordAsync();
-        this.recorder.record();
+    const recorder = new AudioModule.AudioRecorder(VOICE_OPTIONS) as AudioRecorder;
+    await recorder.prepareToRecordAsync();
+    recorder.record();
+    this.recorder = recorder;
+    this.speechStartedAt = 0;
+    this.speechMs = 0;
+    this.lastSpeechAt = 0;
+  }
+
+  private startMeterLoop(): void {
+    this.stopMeterLoop();
+    this.meterTimer = setInterval(() => this.meterTick(), METER_POLL_MS);
+  }
+
+  private stopMeterLoop(): void {
+    if (this.meterTimer) {
+      clearInterval(this.meterTimer);
+      this.meterTimer = null;
+    }
+  }
+
+  private meterTick(): void {
+    const recorder = this.recorder;
+    if (!recorder || this.cutting || this.state !== 'recording') return;
+
+    let status: any;
+    try {
+      status = recorder.getStatus();
+    } catch {
+      return;
+    }
+
+    const t = status?.durationMillis ?? 0;
+    const hasLevel = typeof status?.metering === 'number' && Number.isFinite(status.metering);
+    if (hasLevel) this.meteringSeen = true;
+
+    if (!this.meteringSeen) {
+      // Fallback for devices that don't expose metering: emit animated level & cut every 3s
+      this.notify({
+        type: 'telemetry',
+        decibels: 42,
+        level: 0.25,
+        isSpeaking: t >= 1200,
+      });
+      if (t >= 3000) {
+        this.cutNativeSlice(true);
+      }
+      return;
+    }
+
+    const dbfs = status.metering as number;
+    // Adaptive noise floor: drops quickly when quiet, rises slowly with steady room hum
+    if (dbfs < this.noiseFloor) {
+      this.noiseFloor = this.noiseFloor * 0.72 + dbfs * 0.28;
+    } else {
+      this.noiseFloor = this.noiseFloor * 0.992 + dbfs * 0.008;
+    }
+
+    const threshold = Math.max(ABS_MIN_SPEECH_DB, this.noiseFloor + SPEECH_MARGIN_DB);
+    const speaking = dbfs > threshold;
+    const level = Math.max(0, Math.min(1, (dbfs + 60) / 52));
+    // Map dBFS (-65..0) roughly to conversational SPL dB (30..100)
+    const splDb = Math.round(Math.max(28, Math.min(104, dbfs + 96)));
+
+    this.notify({
+      type: 'telemetry',
+      decibels: splDb,
+      level,
+      isSpeaking: speaking,
+    });
+
+    if (speaking) {
+      if (!this.speechStartedAt) {
+        this.speechStartedAt = t;
+        this.notify({ type: 'interim', interimText: 'Hearing voice / sound...' });
+      }
+      this.speechMs += METER_POLL_MS;
+      this.lastSpeechAt = t;
+    }
+
+    if (this.speechStartedAt) {
+      const silentFor = t - this.lastSpeechAt;
+      const phraseLen = t - this.speechStartedAt;
+      if (silentFor >= END_SILENCE_MS || phraseLen >= MAX_PHRASE_MS) {
+        const hadRealAudio = this.speechMs >= MIN_SPEECH_MS;
+        this.cutNativeSlice(hadRealAudio);
+      }
+    } else if (t >= IDLE_RESET_MS) {
+      // Drop silent buffer cleanly to prevent large files
+      this.cutNativeSlice(false);
+    }
+  }
+
+  private async cutNativeSlice(shouldTranscribe: boolean): Promise<void> {
+    if (this.cutting) return;
+    this.cutting = true;
+
+    const previous = this.recorder;
+    this.recorder = null;
+
+    let uri: string | null = null;
+    if (previous) {
+      try {
+        await previous.stop();
+      } catch {}
+      uri = previous.uri;
+      try {
+        (previous as any).release?.();
+      } catch {}
+    }
+
+    // Immediately restart recorder before network upload so there is minimal audio gap
+    try {
+      if (this.state === 'recording') {
+        await this.startNativeRecording();
       }
     } catch (e: any) {
-      console.error('[SpeechService] startNativeRecording error:', e);
-      throw e;
+      console.warn('[SpeechService] Recorder restart error:', e?.message);
+    } finally {
+      this.cutting = false;
+    }
+
+    if (shouldTranscribe && uri) {
+      this.uploadNativeClip(uri, false);
+    } else if (uri) {
+      deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+  }
+
+  private async uploadNativeClip(uri: string, isFinal: boolean): Promise<HearingTranscribeResponse | null> {
+    this.inFlightUploads += 1;
+    if (!isFinal) {
+      this.notify({ type: 'interim', interimText: 'Transcribing speech...' });
+    }
+    try {
+      const base64 = await readAsStringAsync(uri, { encoding: 'base64' });
+      deleteAsync(uri, { idempotent: true }).catch(() => {});
+
+      if (!base64 || base64.length <= 200) {
+        return null;
+      }
+
+      const res = await api.hearing.transcribe({
+        audio: base64,
+        format: 'm4a',
+        language: this.currentLanguage,
+        sessionId: this.currentSessionId || undefined,
+        isFinal,
+      });
+
+      this.emitTranscribeResult(res, isFinal);
+      return res;
+    } catch (err: any) {
+      console.warn('[SpeechService] Upload clip error:', err?.message);
+      return null;
+    } finally {
+      this.inFlightUploads = Math.max(0, this.inFlightUploads - 1);
+      if (this.inFlightUploads === 0 && !this.speechStartedAt) {
+        this.notify({ type: 'interim', interimText: null });
+      }
     }
   }
 
@@ -289,14 +454,41 @@ class SpeechRecognitionService {
     this.webMediaRecorder.start();
   }
 
-  /**
-   * Pauses microphone listening.
-   */
+  private scheduleWebSlice(): void {
+    this.clearWebSliceTimer();
+    this.webSliceTimer = setTimeout(async () => {
+      if (this.state !== 'recording') return;
+      try {
+        const audioBase64 = await this.extractWebAudioBase64();
+        if (this.state === 'recording') {
+          await this.startWebRecording();
+        }
+        if (audioBase64 && audioBase64.length > 80) {
+          const res = await api.hearing.transcribe({
+            audio: audioBase64,
+            format: 'webm',
+            language: this.currentLanguage,
+            sessionId: this.currentSessionId || undefined,
+            isFinal: false,
+          });
+          this.emitTranscribeResult(res, false);
+        }
+      } catch (err: any) {
+        console.warn('[SpeechService] Web slice error:', err?.message);
+      } finally {
+        if (this.state === 'recording') {
+          this.scheduleWebSlice();
+        }
+      }
+    }, this.intervalMs);
+  }
+
   async pauseListening(): Promise<void> {
     if (this.state !== 'recording') return;
 
     try {
-      this.clearSliceTimer();
+      this.stopMeterLoop();
+      this.clearWebSliceTimer();
 
       if (Platform.OS === 'web') {
         if (this.webMediaRecorder && this.webMediaRecorder.state === 'recording') {
@@ -306,15 +498,14 @@ class SpeechRecognitionService {
         this.recorder.pause();
       }
 
+      this.notify({ type: 'telemetry', level: 0, isSpeaking: false });
+      this.notify({ type: 'interim', interimText: null });
       this.setState('paused');
     } catch (e: any) {
       console.warn('[SpeechService] pauseListening error:', e.message);
     }
   }
 
-  /**
-   * Resumes microphone listening.
-   */
   async resumeListening(): Promise<void> {
     if (this.state !== 'paused') return;
 
@@ -327,16 +518,20 @@ class SpeechRecognitionService {
         } else {
           await this.startWebRecording();
         }
-      } else if (this.recorder) {
-        this.recorder.record();
+        this.setState('recording');
+        if (this.continuous) {
+          this.scheduleWebSlice();
+        }
       } else {
-        await this.startNativeRecording();
-      }
-
-      this.setState('recording');
-
-      if (this.continuous) {
-        this.scheduleNextSlice();
+        if (this.recorder) {
+          this.recorder.record();
+        } else {
+          await this.startNativeRecording();
+        }
+        this.setState('recording');
+        if (this.continuous) {
+          this.startMeterLoop();
+        }
       }
     } catch (e: any) {
       console.error('[SpeechService] resumeListening error:', e.message);
@@ -344,30 +539,47 @@ class SpeechRecognitionService {
     }
   }
 
-  /**
-   * Stops microphone listening and returns final transcription result.
-   */
   async stopListening(): Promise<HearingTranscribeResponse | null> {
-    this.clearSliceTimer();
+    this.stopMeterLoop();
+    this.clearWebSliceTimer();
 
     if (this.state === 'idle') return null;
 
+    const hadSpeech = this.speechMs >= MIN_SPEECH_MS || !this.continuous;
     this.setState('transcribing');
+    this.notify({ type: 'telemetry', level: 0, isSpeaking: false });
 
     let result: HearingTranscribeResponse | null = null;
     try {
-      const audioBase64 = await this.stopAndExtractBase64();
-      if (audioBase64 && audioBase64.length > 80) {
-        result = await api.hearing.transcribe({
-          audio: audioBase64,
-          format: Platform.OS === 'web' ? 'webm' : 'm4a',
-          language: this.currentLanguage,
-          sessionId: this.currentSessionId || undefined,
-          isFinal: true,
-        });
+      if (Platform.OS === 'web') {
+        const audioBase64 = await this.extractWebAudioBase64();
+        if (audioBase64 && audioBase64.length > 80 && hadSpeech) {
+          result = await api.hearing.transcribe({
+            audio: audioBase64,
+            format: 'webm',
+            language: this.currentLanguage,
+            sessionId: this.currentSessionId || undefined,
+            isFinal: true,
+          });
+          if (result) this.emitTranscribeResult(result, true);
+        }
+      } else {
+        const rec = this.recorder;
+        this.recorder = null;
+        if (rec) {
+          try {
+            await rec.stop();
+          } catch {}
+          const uri = rec.uri;
+          try {
+            (rec as any).release?.();
+          } catch {}
 
-        if (result) {
-          this.emitTranscribeResult(result, true);
+          if (uri && hadSpeech) {
+            result = await this.uploadNativeClip(uri, true);
+          } else if (uri) {
+            deleteAsync(uri, { idempotent: true }).catch(() => {});
+          }
         }
       }
     } catch (e: any) {
@@ -377,69 +589,27 @@ class SpeechRecognitionService {
         error: `Transcription failed: ${e.message}`,
       });
     } finally {
+      this.notify({ type: 'interim', interimText: null });
       this.setState('idle');
     }
 
     return result;
   }
 
-  /**
-   * Cycle a chunk slice in continuous mode.
-   */
-  private scheduleNextSlice(): void {
-    this.clearSliceTimer();
-
-    this.sliceTimer = setTimeout(async () => {
-      if (this.state !== 'recording' || this.isProcessingChunk) {
-        if (this.state === 'recording') {
-          this.scheduleNextSlice();
-        }
-        return;
-      }
-
-      this.isProcessingChunk = true;
-      try {
-        const audioBase64 = await this.stopAndExtractBase64();
-
-        // Immediately restart recorder so audio gap is near zero
-        if (this.state === 'recording') {
-          if (Platform.OS === 'web') {
-            await this.startWebRecording();
-          } else {
-            await this.startNativeRecording();
-          }
-        }
-
-        if (audioBase64 && audioBase64.length > 80) {
-          const res = await api.hearing.transcribe({
-            audio: audioBase64,
-            format: Platform.OS === 'web' ? 'webm' : 'm4a',
-            language: this.currentLanguage,
-            sessionId: this.currentSessionId || undefined,
-            isFinal: false,
-          });
-
-          this.emitTranscribeResult(res, false);
-        }
-      } catch (err: any) {
-        console.warn('[SpeechService] Chunk processing error:', err.message);
-      } finally {
-        this.isProcessingChunk = false;
-        if (this.state === 'recording') {
-          this.scheduleNextSlice();
-        }
-      }
-    }, this.intervalMs);
-  }
-
   private emitTranscribeResult(res: HearingTranscribeResponse, isFinal: boolean): void {
-    // 1. Emit telemetry
+    if (res.status === 'network_failure' && res.error) {
+      this.notify({
+        type: 'error',
+        error: `Cannot reach transcription backend (${res.error}). Check Wi-Fi and backend server.`,
+      });
+      return;
+    }
+
     this.notify({
       type: 'telemetry',
       decibels: res.decibels,
     });
 
-    // 2. Emit detected environmental sound events
     if (res.sound_events && res.sound_events.length > 0) {
       this.notify({
         type: 'sound_event',
@@ -448,7 +618,6 @@ class SpeechRecognitionService {
       });
     }
 
-    // 3. Emit recognized speech transcript if available
     if (res.transcript && res.transcript.trim()) {
       this.notify({
         type: 'transcript',
@@ -458,48 +627,6 @@ class SpeechRecognitionService {
         timestamp: res.timestamp,
         language: res.language,
       });
-    }
-  }
-
-  private async stopAndExtractBase64(): Promise<string | null> {
-    try {
-      if (Platform.OS === 'web') {
-        return await this.extractWebAudioBase64();
-      } else {
-        const b64 = await this.extractNativeAudioBase64();
-        // Release the native recorder after each slice to avoid leaking native objects.
-        await this.stopNativeRecorder();
-        return b64;
-      }
-    } catch (e: any) {
-      console.warn('[SpeechService] Extract audio base64 error:', e.message);
-      return null;
-    }
-  }
-
-  private async extractNativeAudioBase64(): Promise<string | null> {
-    if (!this.recorder) return null;
-
-    try {
-      await this.recorder.stop();
-      const fileUri = this.recorder.uri;
-      if (!fileUri) return null;
-
-      // Read audio file bytes to base64 using universal fetch & FileReader
-      const res = await fetch(fileUri);
-      const blob = await res.blob();
-      return await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const resultStr = reader.result as string;
-          resolve(resultStr);
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-    } catch (e: any) {
-      console.warn('[SpeechService] extractNativeAudioBase64 error:', e.message);
-      return null;
     }
   }
 
@@ -532,18 +659,16 @@ class SpeechRecognitionService {
     }
   }
 
-  private clearSliceTimer(): void {
-    if (this.sliceTimer) {
-      clearTimeout(this.sliceTimer);
-      this.sliceTimer = null;
+  private clearWebSliceTimer(): void {
+    if (this.webSliceTimer) {
+      clearTimeout(this.webSliceTimer);
+      this.webSliceTimer = null;
     }
   }
 
-  /**
-   * Complete cleanup when leaving a screen or terminating a session.
-   */
   async cleanup(): Promise<void> {
-    this.clearSliceTimer();
+    this.stopMeterLoop();
+    this.clearWebSliceTimer();
     this.continuous = false;
 
     if (Platform.OS === 'web') {
@@ -563,6 +688,8 @@ class SpeechRecognitionService {
       await this.stopNativeRecorder();
     }
 
+    this.notify({ type: 'telemetry', level: 0, isSpeaking: false });
+    this.notify({ type: 'interim', interimText: null });
     this.setState('idle');
   }
 }

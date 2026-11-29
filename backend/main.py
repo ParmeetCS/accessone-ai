@@ -867,18 +867,22 @@ def convert_audio_payload_to_wav(b64_str: str, input_format: str = "m4a") -> tup
                 pass
 
 # Helper: Acoustic telemetry and genuine sound event detection
-def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tuple[int, List[Dict[str, Any]], bool]:
+def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tuple[int, List[Dict[str, Any]], bool, float]:
     if len(samples) < 320:
-        return 34, [], False
+        return 34, [], False, 0.0
 
-    # Normalize samples to -1.0 to 1.0
+    # Normalize samples to -1.0 to 1.0 and remove DC offset
     samples_float = samples.astype(np.float32) / 32768.0
-    rms = float(np.sqrt(np.mean(samples_float**2)))
-    # Ambient dB estimation with reference baseline
-    decibels = max(24, min(108, int(20 * np.log10(rms + 1e-6) + 94)))
+    samples_float = samples_float - float(np.mean(samples_float))
 
-    # Compute FFT power spectrum
-    fft_vals = np.abs(np.fft.rfft(samples_float))
+    rms = float(np.sqrt(np.mean(samples_float**2)))
+    peak_amp = float(np.max(np.abs(samples_float)))
+    # Ambient dB estimation with realistic mobile mic SPL reference
+    decibels = max(28, min(108, int(20 * np.log10(rms + 1e-6) + 96)))
+
+    # Compute FFT power spectrum (Hann window reduces spectral leakage)
+    window = np.hanning(len(samples_float)).astype(np.float32)
+    fft_vals = np.abs(np.fft.rfft(samples_float * window))
     freqs = np.fft.rfftfreq(len(samples_float), 1.0 / sample_rate)
 
     peak_idx = int(np.argmax(fft_vals))
@@ -888,24 +892,27 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
     prominence = peak_mag / mean_mag
 
     # Transient crest factor (peak amplitude vs RMS)
-    peak_amp = float(np.max(np.abs(samples_float)))
     crest_factor = peak_amp / (rms + 1e-6)
 
-    # Human speech frequency band energy ratio (300Hz - 3400Hz)
-    speech_band_mask = (freqs >= 300) & (freqs <= 3400)
+    # Human speech frequency band energy ratio (250Hz - 3800Hz)
+    speech_band_mask = (freqs >= 250) & (freqs <= 3800)
     speech_energy = float(np.sum(fft_vals[speech_band_mask]**2))
     total_energy = float(np.sum(fft_vals**2)) + 1e-6
     speech_energy_ratio = speech_energy / total_energy
-    is_speech_candidate = bool((speech_energy_ratio > 0.40) and (decibels >= 38) and (prominence < 20))
+    is_speech_candidate = bool(
+        (speech_energy_ratio > 0.35)
+        and (decibels >= 32 or peak_amp >= 0.015)
+        and (prominence < 25)
+    )
 
     events: List[Dict[str, Any]] = []
-    now_time = "Live"
+    now_time = time.strftime("%I:%M %p")
 
-    # 1. Fire / Smoke Alarm: 2900 - 3300 Hz harmonic peak with high prominence (> 10)
-    if 2900 <= peak_freq <= 3300 and prominence > 10 and decibels >= 48:
+    # 1. Fire / Smoke Alarm: 2800 - 3400 Hz narrowband harmonic peak
+    if 2800 <= peak_freq <= 3400 and prominence > 9.0 and decibels >= 48:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
-            "title": f"Fire / Smoke Alarm ({int(peak_freq)}Hz Pure Tone)",
+            "title": f"Fire / Smoke Alarm ({int(peak_freq)}Hz Tone)",
             "category": "alarm",
             "direction": "Overhead Sensor (0°)",
             "angleDeg": 0,
@@ -913,8 +920,8 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "confidence": min(0.99, round(float(prominence / 25.0), 2)),
             "time": now_time,
         })
-    # 2. Emergency Siren: 700 - 1600 Hz harmonic oscillation
-    elif 700 <= peak_freq <= 1600 and prominence > 5.5 and decibels >= 58:
+    # 2. Emergency Siren: 650 - 1650 Hz strong tonal peak
+    elif 650 <= peak_freq <= 1650 and prominence > 6.5 and decibels >= 56:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": f"Emergency Siren Alert ({int(peak_freq)}Hz)",
@@ -926,7 +933,7 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "time": now_time,
         })
     # 3. Door Knock: low-frequency percussive impulse burst with rapid crest factor
-    elif 80 <= peak_freq <= 320 and crest_factor >= 3.8 and decibels >= 42:
+    elif 70 <= peak_freq <= 340 and crest_factor >= 4.0 and decibels >= 42:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": "Door Knock / Entry Alert",
@@ -938,13 +945,37 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "time": now_time,
         })
 
-    return decibels, events, is_speech_candidate
+    return decibels, events, is_speech_candidate, peak_amp
+
+
+# Helper: Prepare normalized WAV for accurate speech recognition
+def _prepare_speech_wav(wav_path: str, samples: np.ndarray, sample_rate: int) -> Optional[str]:
+    """Boost quiet speech gain cleanly without clipping so distant voices transcribe accurately."""
+    if len(samples) < int(sample_rate * 0.15):
+        return None
+    floats = samples.astype(np.float32) / 32768.0
+    floats = floats - float(np.mean(floats))
+    peak = float(np.max(np.abs(floats)))
+    if peak < 0.004:
+        return None
+    # Normalize quiet clips toward 0.65 peak (max 10x gain to avoid magnifying pure noise)
+    if peak < 0.45:
+        gain = min(10.0, 0.65 / peak)
+        floats = np.clip(floats * gain, -0.98, 0.98)
+    # Pad 150ms silence at start & end (helps recognizer anchor word boundaries)
+    pad = np.zeros(int(sample_rate * 0.15), dtype=np.float32)
+    padded = np.concatenate([pad, floats, pad])
+    pcm = (padded * 32767.0).astype(np.int16)
+    norm_path = wav_path.replace(".wav", "_norm.wav")
+    wavfile.write(norm_path, sample_rate, pcm)
+    return norm_path
+
 
 # Helper: Genuine Speech-to-Text Recognition
 def transcribe_speech_file(wav_path: str, language: str = "en-US") -> tuple[str, Optional[float], bool]:
     recognizer = sr.Recognizer()
-    recognizer.energy_threshold = 280
-    recognizer.dynamic_energy_threshold = True
+    recognizer.energy_threshold = 150
+    recognizer.dynamic_energy_threshold = False
 
     try:
         with sr.AudioFile(wav_path) as source:
@@ -954,18 +985,17 @@ def transcribe_speech_file(wav_path: str, language: str = "en-US") -> tuple[str,
         return "", None, False
 
     try:
-        # Set socket timeout for ASR network call
         prev_timeout = socket.getdefaulttimeout()
         socket.setdefaulttimeout(6.0)
         try:
-            result = recognizer.recognize_google(audio_data, language=language, with_confidence=True)
+            result = recognizer.recognize_google(audio_data, language=language, show_all=False, with_confidence=True)
         finally:
             socket.setdefaulttimeout(prev_timeout)
 
         if isinstance(result, tuple) and len(result) >= 2:
             transcript, confidence = result[0], float(result[1])
             return str(transcript).strip(), round(confidence * 100, 1), True
-        elif isinstance(result, str):
+        elif isinstance(result, str) and result.strip():
             return result.strip(), 92.5, True
         elif isinstance(result, list) and len(result) > 0:
             first = result[0]
@@ -973,10 +1003,28 @@ def transcribe_speech_file(wav_path: str, language: str = "en-US") -> tuple[str,
                 return first.get("transcript", "").strip(), round(float(first.get("confidence", 0.9)) * 100, 1), True
             return str(first).strip(), 90.0, True
     except sr.UnknownValueError:
-        # Audio was intelligible or silence, not a network failure
         return "", None, False
     except sr.RequestError as e:
-        print(f"[ASR] Speech recognition network request error: {e}")
+        print(f"[ASR] Google ASR unavailable ({e}); attempting Gemini audio fallback")
+        # Fallback to Gemini multimodal audio transcription when key is present
+        try:
+            with open(wav_path, "rb") as f:
+                audio_b64 = base64.b64encode(f.read()).decode("ascii")
+            prompt = (
+                f"Transcribe the exact spoken words in this audio clip (language: {language}). "
+                "Output ONLY the spoken transcript text with proper punctuation. "
+                "If there is only background noise or no intelligible speech, output nothing."
+            )
+            gem_res = _gemini_generate(
+                [{"text": prompt}, {"inline_data": {"mime_type": "audio/wav", "data": audio_b64}}],
+                max_tokens=200,
+                timeout=8.0,
+                temperature=0.0,
+            )
+            if gem_res and gem_res[0].strip():
+                return gem_res[0].strip(), 88.0, True
+        except Exception as gem_err:
+            print(f"[ASR] Gemini audio fallback failed: {gem_err}")
         raise HTTPException(
             status_code=503,
             detail=f"Speech recognition service network error: {e}"
@@ -987,12 +1035,13 @@ def transcribe_speech_file(wav_path: str, language: str = "en-US") -> tuple[str,
 
     return "", None, False
 
-# Hearing Transcribe API Endpoint
+# Hearing Transcribe API Endpoint — plain `def` runs in FastAPI worker thread pool
 @app.post("/api/v1/hearing/transcribe", response_model=HearingTranscribeResponse)
 @app.post("/hearing/transcribe", response_model=HearingTranscribeResponse)
-async def transcribe_hearing_audio(req: HearingTranscribeRequest):
+def transcribe_hearing_audio(req: HearingTranscribeRequest):
     start_time = time.time()
     wav_path = None
+    norm_wav_path = None
 
     # Handle ambient silence or empty chunks gracefully
     if not req.audio or len(req.audio.strip()) < 32:
@@ -1017,23 +1066,37 @@ async def transcribe_hearing_audio(req: HearingTranscribeRequest):
         wav_path, samples, sample_rate = convert_audio_payload_to_wav(req.audio, req.format or "m4a")
 
         # 2. Extract acoustic telemetry & detect real environmental sound events
-        decibels, raw_events, is_speech_candidate = analyze_acoustic_events(samples, sample_rate)
+        decibels, raw_events, is_speech_candidate, peak_amp = analyze_acoustic_events(samples, sample_rate)
         sound_events = [SoundEventItem(**ev) for ev in raw_events]
 
-        # 3. Transcribe speech using genuine speech recognition
-        # If definitive environmental sound event (like fire alarm or door knock) or pure silence, avoid unnecessary network calls
+        # 3. Transcribe speech whenever meaningful vocal energy is present
         target_lang = req.language or "en-US"
         transcript = ""
         confidence = None
         recognized = False
 
-        if is_speech_candidate or (not sound_events and decibels >= 38):
+        if is_speech_candidate or peak_amp >= 0.012 or decibels >= 33:
+            norm_wav_path = _prepare_speech_wav(wav_path, samples, sample_rate)
+            asr_input = norm_wav_path or wav_path
             try:
-                transcript, confidence, recognized = transcribe_speech_file(wav_path, target_lang)
+                transcript, confidence, recognized = transcribe_speech_file(asr_input, target_lang)
             except HTTPException:
                 raise
             except Exception as e:
                 print(f"[Hearing API] ASR invocation failed: {e}")
+
+        # Add a live speech vector event if speech was transcribed so SoundRadar updates dynamically
+        if transcript and not sound_events:
+            sound_events.append(SoundEventItem(
+                id=f"sp-{uuid.uuid4().hex[:6]}",
+                title=f"Voice ({decibels} dB)",
+                category="speech",
+                direction="Front Field (0°)",
+                angleDeg=0,
+                db=decibels,
+                confidence=round((confidence or 90.0) / 100.0, 2),
+                time=time.strftime("%I:%M %p"),
+            ))
 
         processing_ms = int((time.time() - start_time) * 1000)
         now_str = time.strftime("%I:%M %p")
@@ -1062,11 +1125,12 @@ async def transcribe_hearing_audio(req: HearingTranscribeRequest):
             language=target_lang
         )
     finally:
-        if wav_path and os.path.exists(wav_path):
-            try:
-                os.remove(wav_path)
-            except Exception:
-                pass
+        for p in (norm_wav_path, wav_path):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
 
 @app.on_event("startup")
 def _warm_signkit_recognizer():
