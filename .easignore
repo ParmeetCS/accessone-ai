@@ -1,4 +1,7 @@
-# Exclude Python backend and local caches from EAS APK upload
+# Exclude Python backend, local native folders (use CNG/prebuild on EAS), and local caches
+/android
+/ios
+.env
 .venv/
 backend/
 yolov8n.pt
