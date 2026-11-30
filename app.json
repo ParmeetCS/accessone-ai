@@ -36,7 +36,7 @@
         "android.permission.ACCESS_FINE_LOCATION"
       ],
       "package": "com.accessone.ai",
-      "versionCode": 3
+      "versionCode": 4
     },
     "web": {
       "favicon": "./assets/favicon.png"
