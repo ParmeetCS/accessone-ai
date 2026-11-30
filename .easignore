@@ -1,0 +1,12 @@
+# Exclude Python backend and local caches from EAS APK upload
+.venv/
+backend/
+yolov8n.pt
+Dockerfile
+.dockerignore
+render.yaml
+requirements.txt
+.expo/
+*.log
+__pycache__/
+*.py[cod]

@@ -16,7 +16,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "AccessOne AI requires camera access for Vision Assist OCR and object recognition.",
         "NSMicrophoneUsageDescription": "AccessOne AI requires microphone access for Hearing Assist and Bridge speech recognition.",
-        "NSLocationWhenInUseUsageDescription": "AccessOne AI requires location access to dispatch emergency services and GPS telemetry."
+        "NSLocationWhenInUseUsageDescription": "AccessOne AI requires location access to verify NGO office addresses during onboarding."
       }
     },
     "android": {
@@ -50,7 +50,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "AccessOne AI requires location access for Safety Assist."
+          "locationAlwaysAndWhenInUsePermission": "AccessOne AI requires location access to verify NGO office addresses during onboarding."
         }
       ],
       [

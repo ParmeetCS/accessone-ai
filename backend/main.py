@@ -73,13 +73,16 @@ WIN_OCR_SCRIPT = Path(__file__).parent / "win_ocr.ps1"
 # Cache YOLO model instance for object detection
 _yolo_model = None
 
+_YOLO_WEIGHTS = Path(__file__).resolve().parent.parent / "yolov8n.pt"
+
 def get_yolo():
     global _yolo_model
     if _yolo_model is None:
         try:
             from ultralytics import YOLO
-            # Lightweight nano model
-            _yolo_model = YOLO("yolov8n.pt")
+            # Lightweight nano model (resolve relative to repo root so CWD doesn't matter)
+            weights = str(_YOLO_WEIGHTS) if _YOLO_WEIGHTS.exists() else "yolov8n.pt"
+            _yolo_model = YOLO(weights)
         except Exception as e:
             print(f"[YOLO] Warning: could not load YOLO: {e}")
             _yolo_model = False
@@ -196,6 +199,8 @@ def _resize_for_ocr(pil_img: Image.Image) -> Image.Image:
 
 # Helper: Run Windows Native OCR (runs in thread pool via asyncio.to_thread)
 def run_windows_ocr(pil_img: Image.Image) -> tuple[str, int, int]:
+    if os.name != "nt" or not WIN_OCR_SCRIPT.exists():
+        return "", 0, 0
     # Resize large images first — dramatically reduces OCR time
     pil_img = _resize_for_ocr(pil_img)
     temp_path = Path(__file__).parent / f"_temp_ocr_{time.time_ns()}.png"
@@ -1416,6 +1421,16 @@ def bridge_sign_capabilities():
         "vocabulary": signkit_translator.SUPPORTED_TOKENS,
         "fingerspelling_supported": True,
         "recognizer": signkit_recognizer.status(),
+    }
+
+@app.get("/")
+async def root_health():
+    return {
+        "service": "AccessOne AI Backend",
+        "status": "healthy",
+        "version": "4.2.0",
+        "health": "/health",
+        "docs": "/docs",
     }
 
 @app.get("/health")
