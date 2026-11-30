@@ -26,7 +26,7 @@
       "env": {
         "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
         "EXPO_PUBLIC_API_URL_FORCE": "1",
-        "EXPO_PUBLIC_API_URL": "https://accessone-ai-qrft.onrender.com",
+        "EXPO_PUBLIC_API_URL": "https://accessone-ai-qrft.onrender.com/api/v1",
         "EXPO_PUBLIC_SUPABASE_URL": "https://ncximtlqhuijkwyjsslh.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_hO48kuobCy_NAH1AFwXSlQ_7C6n0S2o",
         "NEXT_PUBLIC_SUPABASE_URL": "https://ncximtlqhuijkwyjsslh.supabase.co",
