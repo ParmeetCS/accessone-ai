@@ -15,24 +15,24 @@ export const TERMS_SECTIONS: { title: string; body: string }[] = [
       'Text reading, scene descriptions, obstacle warnings, captions and sign recognition are produced by AI and can be wrong or incomplete, especially in poor light, noise or with blurred images. Always confirm medicine names, doses and safety-critical information with a pharmacist, doctor or trusted person. Use walking guidance slowly and together with your usual mobility aids.',
   },
   {
-    title: '3. Your disability information (sensitive personal data)',
+    title: '3. Guardian / NGO primary account & sensitive personal data',
     body:
-      'You choose to share your disability type so the app shows only the features you need. This information, your guardian details and any NGO details are stored securely and used only to personalise the app, keep you safe and verify affiliations. They are never sold. You can view, correct or withdraw consent and request deletion at any time from Settings, as provided by the Digital Personal Data Protection Act, 2023.',
+      'AccessOne AI accounts are created and managed by a Guardian or an NGO on behalf of the person with a disability so the user does not have to handle login barriers alone. Guardian/NGO details and the assisted person\'s disability type are stored securely and used only to personalise the app, keep the user safe and verify affiliations. They are never sold. You can view, correct or withdraw consent and request deletion at any time from Settings, as provided by the Digital Personal Data Protection Act, 2023.',
   },
   {
     title: '4. Camera and microphone',
     body:
-      'Camera images and audio are processed only while you use a feature (for example reading text, captions, walking mode or sign bridge). Images and audio are sent securely to our servers and AI providers for recognition and are not kept after processing.',
+      'Camera images and audio are processed only while a feature is active (for example reading text, captions, walking mode or sign bridge). Images and audio are sent securely to our servers and AI providers for recognition and are not kept after processing.',
   },
   {
-    title: '5. Guardian consent',
+    title: '5. Primary Guardian or NGO authorisation',
     body:
-      'If the user is under 18 years of age, or has a legal guardian under the Rights of Persons with Disabilities Act, 2016 or the National Trust Act, 1999, the guardian must read these terms and sign on the user\'s behalf. The guardian confirms that the details provided are true and that they will support the user in using the app safely. The user\'s own wishes and dignity must be respected in every decision.',
+      'As the primary account holder (Parent, Spouse, Legal Guardian under the RPwD Act 2016 / National Trust Act 1999, or authorised NGO Coordinator), you confirm that the guardian/NGO and assisted person details provided are accurate and that you will support the user in using AccessOne safely. The assisted person\'s own wishes, privacy and dignity must be respected in every decision.',
   },
   {
-    title: '6. NGO affiliation and location verification',
+    title: '6. NGO verification and office location',
     body:
-      'If you or your guardian are connected with an NGO, the NGO details and the live location captured at the NGO office are used only to verify that affiliation. They may be shared with that NGO for confirmation. A verification status is set by AccessOne administrators, not by the app.',
+      'When an NGO is the primary account holder or an affiliated organisation, the NGO details and the live location captured at the NGO office are used only to verify that affiliation. A verification status is set by AccessOne administrators, not by the app.',
   },
   {
     title: '7. Accessibility and your rights',
@@ -42,6 +42,6 @@ export const TERMS_SECTIONS: { title: string; body: string }[] = [
   {
     title: '8. Electronic signature',
     body:
-      'By signing on screen you agree to these terms. Your electronic signature, name, role (self or guardian), date and time are stored as a record of consent and have the same effect as a handwritten signature under the Information Technology Act, 2000.',
+      'By signing on screen you agree to these terms. Your electronic signature, name, role (guardian, NGO representative, or assisted user), date and time are stored as a record of consent and have the same effect as a handwritten signature under the Information Technology Act, 2000.',
   },
 ];

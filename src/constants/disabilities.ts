@@ -68,4 +68,4 @@ export function disabilityLabels(disabilities: readonly string[] | null | undefi
     .join(', ');
 }
 
-export const TERMS_VERSION = 'accessone-pwd-terms-v1-2026-11';
+export const TERMS_VERSION = 'accessone-pwd-terms-v2-2026-12';

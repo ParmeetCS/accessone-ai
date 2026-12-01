@@ -43,6 +43,8 @@ export const ProfileScreen: React.FC = () => {
 
   const user = useUserStore((s) => s.user);
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
+  const accountType = useUserStore((s) => s.accountType);
+  const accountHolderName = useUserStore((s) => s.accountHolderName);
   const displayName = useUserStore((s) => s.displayName);
   const email = useUserStore((s) => s.email);
   const signOut = useUserStore((s) => s.signOut);
@@ -58,9 +60,11 @@ export const ProfileScreen: React.FC = () => {
   const reduceMotion = useUserStore((s) => s.reduceMotion);
   const toggleReduceMotion = useUserStore((s) => s.toggleReduceMotion);
 
-  // Edit Name State
+  const primaryOwnerLabel = accountHolderName || displayName;
+
+  // Edit Primary Account Owner Name State
   const [isEditingName, setIsEditingName] = useState(false);
-  const [nameInput, setNameInput] = useState(displayName);
+  const [nameInput, setNameInput] = useState(primaryOwnerLabel);
   const [isSavingName, setIsSavingName] = useState(false);
   const [nameSaveSuccess, setNameSaveSuccess] = useState(false);
 
@@ -78,14 +82,14 @@ export const ProfileScreen: React.FC = () => {
     setIsSavingName(true);
     setNameSaveSuccess(false);
 
-    const res = await updateUserProfile({ display_name: nameInput.trim() });
+    const res = await updateUserProfile({ account_holder_name: nameInput.trim() });
     setIsSavingName(false);
     if (res.success) {
       setIsEditingName(false);
       setNameSaveSuccess(true);
       setTimeout(() => setNameSaveSuccess(false), 3000);
     } else {
-      Alert.alert('Update Failed', res.error || 'Could not update profile name.');
+      Alert.alert('Update Failed', res.error || 'Could not update primary account name.');
     }
   };
 
@@ -134,13 +138,13 @@ export const ProfileScreen: React.FC = () => {
         </Text>
       </View>
 
-      {/* 2. Patient & Clinician Identity Card (Supabase Connected) */}
+      {/* 2. Primary Guardian / NGO Account Owner Card (Supabase Connected) */}
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.accountHeaderRow}>
           <View style={styles.accountLeft}>
             <View style={[styles.avatarBadge, { backgroundColor: colors.primaryContainer }]}>
               <Text style={[styles.avatarInitials, { color: colors.onPrimary, fontSize: scaleFont(16) }]}>
-                {getInitials(displayName)}
+                {getInitials(primaryOwnerLabel)}
               </Text>
             </View>
             <View style={styles.accountDetails}>
@@ -169,7 +173,11 @@ export const ProfileScreen: React.FC = () => {
                       },
                     ]}
                   >
-                    {isAuthenticated ? 'SUPABASE AUTHENTICATED' : 'OFFLINE GUEST MODE'}
+                    {isAuthenticated
+                      ? accountType === 'ngo'
+                        ? 'NGO PRIMARY ACCOUNT'
+                        : 'GUARDIAN PRIMARY ACCOUNT'
+                      : 'OFFLINE GUEST MODE'}
                   </Text>
                 </View>
               </View>
@@ -177,16 +185,16 @@ export const ProfileScreen: React.FC = () => {
               {!isEditingName ? (
                 <View style={styles.nameRow}>
                   <Text style={[styles.accountName, { color: colors.text, fontSize: scaleFont(17) }]}>
-                    {displayName}
+                    {primaryOwnerLabel}
                   </Text>
                   {isAuthenticated && (
                     <TouchableOpacity
                       onPress={() => {
-                        setNameInput(displayName);
+                        setNameInput(primaryOwnerLabel);
                         setIsEditingName(true);
                       }}
                       style={styles.editNameBtn}
-                      accessibilityLabel="Edit display name"
+                      accessibilityLabel="Edit primary account holder name"
                       accessibilityRole="button"
                     >
                       <Edit2 size={14} color={colors.primary} />

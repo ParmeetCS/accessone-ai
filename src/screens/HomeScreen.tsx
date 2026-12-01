@@ -45,6 +45,8 @@ export const HomeScreen: React.FC = () => {
   const activeLang = normalizeAppLanguage(language);
 
   const displayName = useUserStore((s) => s.displayName);
+  const accountType = useUserStore((s) => s.accountType);
+  const accountHolderName = useUserStore((s) => s.accountHolderName);
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const disabilities = useUserStore((s) => s.profile?.disabilities);
   const features = React.useMemo(() => featuresFor(disabilities), [disabilities]);
@@ -174,8 +176,13 @@ export const HomeScreen: React.FC = () => {
             <Text style={[styles.greetingHeading, { color: colors.text, fontSize: scaleFont(22) }]}>
               {t('helloPrefix')}, {displayName && displayName !== 'Guest Patient' ? displayName.split(' ')[0] : t('guestName')}
             </Text>
+            {!!accountHolderName && (
+              <Text style={{ color: colors.primary, fontSize: scaleFont(11.5), fontWeight: '600', marginTop: 2 }} numberOfLines={1}>
+                Managed by {accountType === 'ngo' ? 'NGO' : 'Guardian'}: {accountHolderName}
+              </Text>
+            )}
             {!!disabilities?.length && (
-              <Text style={{ color: colors.textMuted, fontSize: scaleFont(12), marginTop: 4 }} numberOfLines={2}>
+              <Text style={{ color: colors.textMuted, fontSize: scaleFont(12), marginTop: 3 }} numberOfLines={2}>
                 {disabilityLabels(disabilities)}
               </Text>
             )}

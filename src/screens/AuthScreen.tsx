@@ -20,15 +20,26 @@ import {
   AlertCircle,
   CheckCircle2,
   ArrowRight,
-  X,
+  Phone,
+  Users,
+  Building2,
+  FileBadge,
 } from 'lucide-react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppLogo } from '../components/AppLogo';
 import { APP_LANGUAGES, normalizeAppLanguage, useT } from '../i18n/translations';
+import type { PrimaryAccountType } from '../types/database';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
+
+const GUARDIAN_RELATIONSHIPS = ['Parent', 'Spouse', 'Sibling', 'Child', 'Caregiver', 'Other'] as const;
+
+const isValidPhone = (v: string) => {
+  const digits = v.replace(/\D/g, '');
+  return digits.length >= 7 && digits.length <= 15;
+};
 
 interface AuthScreenProps {
   onClose?: () => void;
@@ -42,7 +53,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
   const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<AuthMode>('signin');
-  const [displayName, setDisplayName] = useState('');
+  const [accountType, setAccountType] = useState<PrimaryAccountType>('guardian');
+
+  // Guardian fields
+  const [guardianName, setGuardianName] = useState('');
+  const [relationship, setRelationship] = useState<string>('Parent');
+
+  // NGO fields
+  const [ngoName, setNgoName] = useState('');
+  const [ngoCoordinator, setNgoCoordinator] = useState('');
+  const [ngoRegNumber, setNgoRegNumber] = useState('');
+
+  // Shared primary contact / credentials
+  const [primaryPhone, setPrimaryPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -51,7 +74,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // After sign-in the app gate (App.tsx) moves on automatically; onClose is optional.
   const handleDismiss = () => onClose?.();
 
   const validate = (): boolean => {
@@ -60,7 +82,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
 
     const emailTrimmed = email.trim();
     if (!emailTrimmed) {
-      setErrorMessage('Please enter your email address.');
+      setErrorMessage('Please enter the Guardian or NGO email address.');
       return false;
     }
 
@@ -85,10 +107,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
     }
 
     if (mode === 'signup') {
-      if (!displayName.trim()) {
-        setErrorMessage('Please enter your full name.');
+      if (accountType === 'guardian') {
+        if (guardianName.trim().length < 2) {
+          setErrorMessage("Please enter the Guardian's full name.");
+          return false;
+        }
+      } else {
+        if (ngoName.trim().length < 2) {
+          setErrorMessage('Please enter the NGO or organization name.');
+          return false;
+        }
+        if (ngoCoordinator.trim().length < 2) {
+          setErrorMessage('Please enter the NGO coordinator / caretaker name.');
+          return false;
+        }
+      }
+
+      if (!isValidPhone(primaryPhone)) {
+        setErrorMessage('Please enter a valid 7–15 digit phone number for the primary Guardian or NGO.');
         return false;
       }
+
       if (password !== confirmPassword) {
         setErrorMessage('Passwords do not match. Please verify.');
         return false;
@@ -109,7 +148,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
         setErrorMessage(res.error || 'Invalid credentials.');
       }
     } else if (mode === 'signup') {
-      const res = await signUp(email, password, displayName);
+      const res = await signUp(email, password, {
+        account_type: accountType,
+        account_holder_name: accountType === 'guardian' ? guardianName.trim() : ngoName.trim(),
+        contact_name: accountType === 'guardian' ? guardianName.trim() : ngoCoordinator.trim(),
+        primary_phone: primaryPhone.trim(),
+        guardian_relationship: accountType === 'guardian' ? relationship : 'NGO Coordinator',
+        ngo_name: accountType === 'ngo' ? ngoName.trim() : undefined,
+        ngo_registration_number: accountType === 'ngo' ? ngoRegNumber.trim() || undefined : undefined,
+        language: currentLang,
+      });
+
       if (res.success) {
         if (res.message) {
           setSuccessMessage(res.message);
@@ -123,7 +172,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
     } else if (mode === 'forgot') {
       const res = await resetPassword(email);
       if (res.success) {
-        setSuccessMessage('Password reset link sent! Please check your email.');
+        setSuccessMessage('Password reset link sent! Please check the Guardian/NGO email.');
       } else {
         setErrorMessage(res.error || 'Failed to send password reset email.');
       }
@@ -136,13 +185,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingTop: Math.max(insets.top, 16) + 24 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: Math.max(insets.top, 16) + 18 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {/* Brand Banner */}
         <View style={styles.brandContainer}>
-          <AppLogo size={76} borderRadius={22} style={styles.logoBadge} />
+          <AppLogo size={72} borderRadius={22} style={styles.logoBadge} />
           <Text style={[styles.brandTitle, { color: colors.text, fontSize: scaleFont(22) }]}>
             {t('brandName')}
           </Text>
@@ -152,22 +201,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
             {mode === 'forgot' && t('authForgotSubtitle')}
           </Text>
 
+          {/* Caregiver-First Info Callout */}
+          <View
+            style={[
+              styles.infoBanner,
+              { backgroundColor: colors.surfaceContainerLow, borderColor: colors.border },
+            ]}
+          >
+            <ShieldCheck size={16} color={colors.primary} />
+            <Text style={[styles.infoBannerText, { color: colors.textSecondary, fontSize: scaleFont(11.5) }]}>
+              Guardian or NGO holds the main login so a blind or disabled person can use the app right away without login barriers.
+            </Text>
+          </View>
+
           {/* Language Selector (English / Hindi / Punjabi) */}
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <View style={styles.langRow}>
             {APP_LANGUAGES.map((item) => {
               const active = currentLang === item.code;
               return (
                 <TouchableOpacity
                   key={item.code}
                   onPress={() => setLanguage(item.code)}
-                  style={{
-                    paddingHorizontal: 14,
-                    paddingVertical: 7,
-                    borderRadius: 16,
-                    borderWidth: 1,
-                    backgroundColor: active ? colors.primary : colors.surface,
-                    borderColor: active ? colors.primary : colors.border,
-                  }}
+                  style={[
+                    styles.langChip,
+                    {
+                      backgroundColor: active ? colors.primary : colors.surface,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={`${item.label} (${item.nativeLabel})`}
@@ -193,89 +254,40 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
           accessible={true}
           accessibilityRole="tablist"
         >
-          <TouchableOpacity
-            style={[
-              styles.tabBtn,
-              mode === 'signin' && { backgroundColor: colors.surface, shadowColor: '#000', elevation: 2 },
-            ]}
-            onPress={() => {
-              setMode('signin');
-              setErrorMessage(null);
-              setSuccessMessage(null);
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'signin' }}
-            accessibilityLabel="Sign In tab"
-          >
-            <Text
-              style={[
-                styles.tabText,
-                {
-                  color: mode === 'signin' ? colors.primary : colors.textSecondary,
-                  fontSize: scaleFont(13),
-                  fontWeight: mode === 'signin' ? '700' : '500',
-                },
-              ]}
-            >
-              Sign In
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.tabBtn,
-              mode === 'signup' && { backgroundColor: colors.surface, shadowColor: '#000', elevation: 2 },
-            ]}
-            onPress={() => {
-              setMode('signup');
-              setErrorMessage(null);
-              setSuccessMessage(null);
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'signup' }}
-            accessibilityLabel="Register tab"
-          >
-            <Text
-              style={[
-                styles.tabText,
-                {
-                  color: mode === 'signup' ? colors.primary : colors.textSecondary,
-                  fontSize: scaleFont(13),
-                  fontWeight: mode === 'signup' ? '700' : '500',
-                },
-              ]}
-            >
-              Register
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.tabBtn,
-              mode === 'forgot' && { backgroundColor: colors.surface, shadowColor: '#000', elevation: 2 },
-            ]}
-            onPress={() => {
-              setMode('forgot');
-              setErrorMessage(null);
-              setSuccessMessage(null);
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'forgot' }}
-            accessibilityLabel="Reset tab"
-          >
-            <Text
-              style={[
-                styles.tabText,
-                {
-                  color: mode === 'forgot' ? colors.primary : colors.textSecondary,
-                  fontSize: scaleFont(13),
-                  fontWeight: mode === 'forgot' ? '700' : '500',
-                },
-              ]}
-            >
-              Reset
-            </Text>
-          </TouchableOpacity>
+          {(['signin', 'signup', 'forgot'] as const).map((tab) => {
+            const selected = mode === tab;
+            const label = tab === 'signin' ? 'Sign In' : tab === 'signup' ? 'Register' : 'Reset';
+            return (
+              <TouchableOpacity
+                key={tab}
+                style={[
+                  styles.tabBtn,
+                  selected && { backgroundColor: colors.surface, shadowColor: '#000', elevation: 2 },
+                ]}
+                onPress={() => {
+                  setMode(tab);
+                  setErrorMessage(null);
+                  setSuccessMessage(null);
+                }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${label} tab`}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    {
+                      color: selected ? colors.primary : colors.textSecondary,
+                      fontSize: scaleFont(13),
+                      fontWeight: selected ? '700' : '500',
+                    },
+                  ]}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* Error / Success Feedback Banners */}
@@ -299,36 +311,250 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
 
         {/* Form Inputs */}
         <View style={styles.formContainer}>
-          {/* Display Name (Only in Register mode) */}
+          {/* Primary Account Owner Selector (Register mode) */}
           {mode === 'signup' && (
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
-                Full Name or Patient Alias
-              </Text>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                <User size={18} color={colors.textSecondary} style={styles.inputIcon} />
-                <TextInput
-                  style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
-                  placeholder="e.g. Alex Morgan"
-                  placeholderTextColor={colors.textMuted}
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  autoCapitalize="words"
-                  accessibilityLabel="Full name or patient alias input"
-                />
+            <>
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                  Step 1: Who owns this primary account?
+                </Text>
+                <View style={styles.roleCardsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.roleCard,
+                      {
+                        backgroundColor: accountType === 'guardian' ? colors.primaryFixed : colors.surface,
+                        borderColor: accountType === 'guardian' ? colors.primary : colors.border,
+                        borderWidth: accountType === 'guardian' ? 2 : 1,
+                      },
+                    ]}
+                    onPress={() => setAccountType('guardian')}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: accountType === 'guardian' }}
+                    accessibilityLabel="Guardian or Caregiver primary account"
+                  >
+                    <Users size={20} color={accountType === 'guardian' ? colors.primary : colors.textSecondary} />
+                    <Text
+                      style={[
+                        styles.roleCardTitle,
+                        { color: colors.text, fontSize: scaleFont(13) },
+                      ]}
+                    >
+                      Guardian
+                    </Text>
+                    <Text
+                      style={[
+                        styles.roleCardSub,
+                        { color: colors.textMuted, fontSize: scaleFont(11) },
+                      ]}
+                    >
+                      Family / Caregiver
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.roleCard,
+                      {
+                        backgroundColor: accountType === 'ngo' ? colors.primaryFixed : colors.surface,
+                        borderColor: accountType === 'ngo' ? colors.primary : colors.border,
+                        borderWidth: accountType === 'ngo' ? 2 : 1,
+                      },
+                    ]}
+                    onPress={() => setAccountType('ngo')}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: accountType === 'ngo' }}
+                    accessibilityLabel="NGO or Organization primary account"
+                  >
+                    <Building2 size={20} color={accountType === 'ngo' ? colors.primary : colors.textSecondary} />
+                    <Text
+                      style={[
+                        styles.roleCardTitle,
+                        { color: colors.text, fontSize: scaleFont(13) },
+                      ]}
+                    >
+                      NGO / Center
+                    </Text>
+                    <Text
+                      style={[
+                        styles.roleCardSub,
+                        { color: colors.textMuted, fontSize: scaleFont(11) },
+                      ]}
+                    >
+                      Care Organization
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
+
+              {accountType === 'guardian' ? (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                      Guardian Full Name *
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputWrapper,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <User size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                      <TextInput
+                        style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
+                        placeholder="e.g. Rajesh Sharma"
+                        placeholderTextColor={colors.textMuted}
+                        value={guardianName}
+                        onChangeText={setGuardianName}
+                        autoCapitalize="words"
+                        accessibilityLabel="Guardian full name"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                      Relationship to Disabled Person *
+                    </Text>
+                    <View style={styles.chipsRow}>
+                      {GUARDIAN_RELATIONSHIPS.map((rel) => {
+                        const active = relationship === rel;
+                        return (
+                          <TouchableOpacity
+                            key={rel}
+                            onPress={() => setRelationship(rel)}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: active ? colors.primary : colors.surface,
+                                borderColor: active ? colors.primary : colors.border,
+                              },
+                            ]}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected: active }}
+                          >
+                            <Text
+                              style={{
+                                color: active ? colors.onPrimary : colors.text,
+                                fontSize: scaleFont(12),
+                                fontWeight: '600',
+                              }}
+                            >
+                              {rel}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                      NGO / Organization Name *
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputWrapper,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <Building2 size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                      <TextInput
+                        style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
+                        placeholder="e.g. Enable India"
+                        placeholderTextColor={colors.textMuted}
+                        value={ngoName}
+                        onChangeText={setNgoName}
+                        autoCapitalize="words"
+                        accessibilityLabel="NGO or organization name"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                      NGO Coordinator / Caretaker Full Name *
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputWrapper,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <User size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                      <TextInput
+                        style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
+                        placeholder="e.g. Meera Nair"
+                        placeholderTextColor={colors.textMuted}
+                        value={ngoCoordinator}
+                        onChangeText={setNgoCoordinator}
+                        autoCapitalize="words"
+                        accessibilityLabel="NGO coordinator full name"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                      NGO Registration No. (Optional)
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputWrapper,
+                        { backgroundColor: colors.surface, borderColor: colors.border },
+                      ]}
+                    >
+                      <FileBadge size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                      <TextInput
+                        style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
+                        placeholder="NGO Darpan / Society Reg. ID"
+                        placeholderTextColor={colors.textMuted}
+                        value={ngoRegNumber}
+                        onChangeText={setNgoRegNumber}
+                        autoCapitalize="characters"
+                        accessibilityLabel="NGO registration number"
+                      />
+                    </View>
+                  </View>
+                </>
+              )}
+
+              {/* Primary Phone */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
+                  {accountType === 'guardian' ? 'Guardian Phone Number *' : 'NGO / Coordinator Phone *'}
+                </Text>
+                <View
+                  style={[
+                    styles.inputWrapper,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <Phone size={18} color={colors.textSecondary} style={styles.inputIcon} />
+                  <TextInput
+                    style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
+                    placeholder="+91 98765 43210"
+                    placeholderTextColor={colors.textMuted}
+                    value={primaryPhone}
+                    onChangeText={setPrimaryPhone}
+                    keyboardType="phone-pad"
+                    accessibilityLabel="Primary phone number"
+                  />
+                </View>
+              </View>
+            </>
           )}
 
           {/* Email Address */}
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: colors.text, fontSize: scaleFont(13) }]}>
-              Email Address
+              {mode === 'signup'
+                ? accountType === 'guardian'
+                  ? 'Guardian Email Address (Login ID) *'
+                  : 'Official NGO / Coordinator Email (Login ID) *'
+                : 'Guardian or NGO Email Address'}
             </Text>
             <View
               style={[
@@ -339,14 +565,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
               <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
                 style={[styles.textInput, { color: colors.text, fontSize: scaleFont(14) }]}
-                placeholder="name@healthcare.org"
+                placeholder={accountType === 'ngo' && mode === 'signup' ? 'care@ngo.org' : 'guardian@example.com'}
                 placeholderTextColor={colors.textMuted}
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                accessibilityLabel="Email address input"
+                accessibilityLabel="Guardian or NGO email address input"
               />
             </View>
           </View>
@@ -414,6 +640,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
                   accessibilityLabel="Confirm password input"
                 />
               </View>
+              <Text style={{ color: colors.textMuted, fontSize: scaleFont(11.5), lineHeight: 16, marginTop: 2 }}>
+                Next, you will add the disabled person's profile and accessibility needs.
+              </Text>
             </View>
           )}
 
@@ -428,9 +657,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
             disabled={isAuthLoading}
             accessibilityLabel={
               mode === 'signin'
-                ? 'Sign in to AccessOne'
+                ? 'Sign in with Guardian or NGO account'
                 : mode === 'signup'
-                ? 'Create a new account'
+                ? accountType === 'guardian'
+                  ? 'Create Guardian account and continue'
+                  : 'Create NGO account and continue'
                 : 'Send password reset instructions'
             }
             accessibilityRole="button"
@@ -446,14 +677,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onClose }) => {
                   ]}
                 >
                   {mode === 'signin' && 'Sign In to AccessOne'}
-                  {mode === 'signup' && 'Create Account'}
+                  {mode === 'signup' &&
+                    (accountType === 'guardian'
+                      ? 'Create Guardian Account'
+                      : 'Create NGO Account')}
                   {mode === 'forgot' && 'Send Reset Instructions'}
                 </Text>
                 <ArrowRight size={18} color={colors.onPrimary} />
               </View>
             )}
           </TouchableOpacity>
-
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -469,21 +702,9 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 40,
   },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: 8,
-  },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   brandContainer: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   logoBadge: {
     width: 60,
@@ -491,17 +712,44 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   brandTitle: {
     fontWeight: '700',
     letterSpacing: -0.3,
-    marginBottom: 6,
+    marginBottom: 4,
   },
   brandSubtitle: {
     textAlign: 'center',
     lineHeight: 18,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 12,
+  },
+  infoBannerText: {
+    flex: 1,
+    lineHeight: 16,
+  },
+  langRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+  },
+  langChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
   },
   tabSelector: {
     flexDirection: 'row',
@@ -536,7 +784,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   formContainer: {
-    gap: 16,
+    gap: 14,
   },
   inputGroup: {
     gap: 6,
@@ -544,20 +792,53 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontWeight: '600',
   },
+  roleCardsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  roleCard: {
+    flex: 1,
+    borderRadius: 16,
+    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 84,
+  },
+  roleCardTitle: {
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  roleCardSub: {
+    textAlign: 'center',
+  },
+  chipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
     borderRadius: 16,
     paddingHorizontal: 12,
-    minHeight: 52,
+    minHeight: 50,
   },
   inputIcon: {
     marginRight: 10,
   },
   textInput: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
   eyeBtn: {
     padding: 8,
@@ -569,7 +850,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: 6,
   },
   submitBtnRow: {
     flexDirection: 'row',
@@ -579,15 +860,5 @@ const styles = StyleSheet.create({
   submitBtnText: {
     fontWeight: '700',
     letterSpacing: 0.2,
-  },
-  guestBtn: {
-    alignItems: 'center',
-    paddingVertical: 12,
-    minHeight: 48,
-    justifyContent: 'center',
-  },
-  guestBtnText: {
-    fontWeight: '600',
-    textDecorationLine: 'underline',
   },
 });

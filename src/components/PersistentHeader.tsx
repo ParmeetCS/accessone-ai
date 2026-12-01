@@ -14,8 +14,13 @@ export const PersistentHeader: React.FC = () => {
   const { colors, fontScale, scaleFont, isHighContrast, toggleHighContrast, cycleFontScale } = useAppTheme();
   const { t } = useT();
   const displayName = useUserStore((s) => s.displayName);
+  const accountType = useUserStore((s) => s.accountType);
+  const accountHolderName = useUserStore((s) => s.accountHolderName);
   const rawFirst = (displayName || '').split(' ')[0];
   const firstName = !rawFirst || displayName === 'Guest Patient' ? t('guestName') : rawFirst;
+  const subLabel = accountHolderName
+    ? `${accountType === 'ngo' ? 'NGO' : 'Guardian'}: ${accountHolderName}`
+    : t('brandName');
 
   const stepBtn = (label: string, active: boolean, onPress: () => void, a11y: string, hint: string) => (
     <TouchableOpacity
@@ -55,7 +60,7 @@ export const PersistentHeader: React.FC = () => {
               {t('helloPrefix')}, {firstName}
             </Text>
             <Text style={[styles.brand, { color: colors.textMuted, fontSize: scaleFont(11) }]} numberOfLines={1}>
-              {t('brandName')}
+              {subLabel}
             </Text>
           </View>
         </TouchableOpacity>

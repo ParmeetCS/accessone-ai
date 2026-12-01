@@ -2,12 +2,12 @@ import { create } from 'zustand';
 import { FontScale } from '../theme/typography';
 import * as Haptics from '../utils/haptics';
 import { User, Session } from '@supabase/supabase-js';
-import { authService } from '../services/supabase/auth';
+import { authService, SignUpPrimaryMetadata } from '../services/supabase/auth';
 import { profilesService, Profile, ProfileUpdate, UserPreferences } from '../services/supabase/profiles';
 import { activityService, ActivityLog } from '../services/supabase/activity';
 import { getDeviceTelemetry, DeviceTelemetryData } from '../services/deviceTelemetry';
 import { onboardingService, OnboardingPayload } from '../services/supabase/onboarding';
-import type { DisabilityType } from '../types/database';
+import type { DisabilityType, PrimaryAccountType } from '../types/database';
 
 export type SensoryProfileType = 'vision' | 'hearing' | 'dual' | 'cognitive';
 export type HapticIntensityType = 'light' | 'medium' | 'heavy';
@@ -28,6 +28,9 @@ interface UserState {
   // Profile data
   profile: Profile | null;
   userPreferences: UserPreferences | null;
+  accountType: PrimaryAccountType;
+  accountHolderName: string;
+  assistedPersonName: string;
   displayName: string;
   patientName: string; // compatibility alias
   email: string;
@@ -78,7 +81,7 @@ interface UserState {
   signUp: (
     email: string,
     password: string,
-    displayName: string
+    metadata: string | SignUpPrimaryMetadata
   ) => Promise<{ success: boolean; error?: string; message?: string }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
@@ -87,6 +90,28 @@ interface UserState {
 }
 
 const SCALE_CYCLE: FontScale[] = ['sm', 'std', 'lg', 'xl'];
+
+function deriveIdentity(profile: Profile | null | undefined, user: User | null | undefined) {
+  const meta = (user?.user_metadata || {}) as Record<string, any>;
+  const accountType: PrimaryAccountType =
+    profile?.account_type === 'ngo' || meta.account_type === 'ngo' ? 'ngo' : 'guardian';
+  const accountHolderName =
+    profile?.account_holder_name ||
+    meta.account_holder_name ||
+    meta.ngo_name ||
+    meta.full_name ||
+    meta.display_name ||
+    profile?.display_name ||
+    user?.email ||
+    'Guardian';
+  const assistedPersonName =
+    profile?.assisted_person_name ||
+    meta.assisted_person_name ||
+    (profile?.onboarding_completed ? profile.display_name : '') ||
+    '';
+  const displayName = assistedPersonName || accountHolderName || 'Guest Patient';
+  return { accountType, accountHolderName, assistedPersonName, displayName };
+}
 
 const defaultTelemetry: DeviceTelemetryData = {
   batteryLevel: null,
@@ -115,6 +140,9 @@ export const useUserStore = create<UserState>((set, get) => ({
   // Profile defaults
   profile: null,
   userPreferences: null,
+  accountType: 'guardian',
+  accountHolderName: '',
+  assistedPersonName: '',
   displayName: 'Guest Patient',
   patientName: 'Guest Patient',
   email: '',
@@ -258,15 +286,19 @@ export const useUserStore = create<UserState>((set, get) => ({
         get().loadDeviceTelemetry();
       } else {
       const user = session.user;
+      const fallbackHolder =
+        user.user_metadata?.account_holder_name ||
+        user.user_metadata?.display_name ||
+        user.user_metadata?.full_name ||
+        'Guardian';
       const { data: profile } = await profilesService.ensureProfile(
         user.id,
         user.email || null,
-        user.user_metadata?.display_name || user.user_metadata?.full_name || 'Patient'
+        fallbackHolder
       );
 
       const { data: preferences } = await profilesService.getPreferences(user.id);
-
-      const name = profile?.display_name || user.user_metadata?.display_name || user.email || 'Patient';
+      const identity = deriveIdentity(profile, user);
 
       set({
         session,
@@ -274,8 +306,8 @@ export const useUserStore = create<UserState>((set, get) => ({
         profile,
         userPreferences: preferences,
         isAuthenticated: true,
-        displayName: name,
-        patientName: name,
+        ...identity,
+        patientName: identity.displayName,
         email: profile?.email || user.email || '',
         avatarUrl: profile?.avatar_url || null,
         fontScale: profile?.font_size || 'std',
@@ -283,7 +315,7 @@ export const useUserStore = create<UserState>((set, get) => ({
         sensoryProfile: profile?.preferred_mode || 'dual',
         speechRate: profile?.speech_rate || 1.0,
         ttsVoice: profile?.tts_voice || 'en-US-Neural2-F',
-        language: profile?.language || 'en-US',
+        language: profile?.language || user.user_metadata?.language || 'en-US',
         isAuthLoading: false,
       });
 
@@ -304,6 +336,9 @@ export const useUserStore = create<UserState>((set, get) => ({
           profile: null,
           userPreferences: null,
           isAuthenticated: false,
+          accountType: 'guardian',
+          accountHolderName: '',
+          assistedPersonName: '',
           displayName: 'Guest Patient',
           patientName: 'Guest Patient',
           email: '',
@@ -317,27 +352,33 @@ export const useUserStore = create<UserState>((set, get) => ({
         get().loadDeviceTelemetry();
       } else if (session?.user) {
         const u = session.user;
+        const fallbackHolder =
+          u.user_metadata?.account_holder_name ||
+          u.user_metadata?.display_name ||
+          u.user_metadata?.full_name ||
+          'Guardian';
         const { data: p } = await profilesService.ensureProfile(
           u.id,
           u.email || null,
-          u.user_metadata?.display_name || 'Patient'
+          fallbackHolder
         );
         const { data: pref } = await profilesService.getPreferences(u.id);
+        const identity = deriveIdentity(p, u);
 
-        const name = p?.display_name || u.user_metadata?.display_name || u.email || 'Patient';
         set({
           session,
           user: u,
           profile: p,
           userPreferences: pref,
           isAuthenticated: true,
-          displayName: name,
-          patientName: name,
+          ...identity,
+          patientName: identity.displayName,
           email: p?.email || u.email || '',
           fontScale: p?.font_size || 'std',
           isHighContrast: p?.high_contrast || false,
           sensoryProfile: p?.preferred_mode || 'dual',
           speechRate: p?.speech_rate || 1.0,
+          language: p?.language || u.user_metadata?.language || get().language,
         });
         get().refreshDashboardData();
       }
@@ -379,12 +420,27 @@ export const useUserStore = create<UserState>((set, get) => ({
   refreshProfile: async () => {
     const user = get().user;
     if (!user?.id) return;
-    const { data } = await profilesService.getProfile(user.id);
-    if (data) set({ profile: data });
+    const [{ data }, { user: latestUser }] = await Promise.all([
+      profilesService.getProfile(user.id),
+      authService.getUser(),
+    ]);
+    const activeUser = latestUser || user;
+    if (data) {
+      const identity = deriveIdentity(data, activeUser);
+      set({
+        user: activeUser,
+        profile: data,
+        ...identity,
+        patientName: identity.displayName,
+        language: data.language || get().language,
+      });
+    }
   },
 
   completeOnboarding: async (payload) => {
-    const { error } = await onboardingService.complete(payload);
+    const user = get().user;
+    if (!user?.id) return { success: false, error: 'Not signed in.' };
+    const { error } = await onboardingService.complete(user.id, payload);
     if (error) return { success: false, error };
     await get().refreshProfile();
     get().refreshDashboardData();
@@ -412,14 +468,18 @@ export const useUserStore = create<UserState>((set, get) => ({
       return { success: false, error: errMsg };
     }
 
+    const fallbackHolder =
+      user.user_metadata?.account_holder_name ||
+      user.user_metadata?.display_name ||
+      user.user_metadata?.full_name ||
+      'Guardian';
     const { data: profile } = await profilesService.ensureProfile(
       user.id,
       user.email || null,
-      user.user_metadata?.display_name || 'Patient'
+      fallbackHolder
     );
     const { data: preferences } = await profilesService.getPreferences(user.id);
-
-    const name = profile?.display_name || user.user_metadata?.display_name || user.email || 'Patient';
+    const identity = deriveIdentity(profile, user);
 
     set({
       session,
@@ -427,8 +487,8 @@ export const useUserStore = create<UserState>((set, get) => ({
       profile,
       userPreferences: preferences,
       isAuthenticated: true,
-      displayName: name,
-      patientName: name,
+      ...identity,
+      patientName: identity.displayName,
       email: profile?.email || user.email || '',
       avatarUrl: profile?.avatar_url || null,
       fontScale: profile?.font_size || 'std',
@@ -436,7 +496,7 @@ export const useUserStore = create<UserState>((set, get) => ({
       sensoryProfile: profile?.preferred_mode || 'dual',
       speechRate: profile?.speech_rate || 1.0,
       ttsVoice: profile?.tts_voice || 'en-US-Neural2-F',
-      language: profile?.language || 'en-US',
+      language: profile?.language || user.user_metadata?.language || 'en-US',
       isAuthLoading: false,
       isAuthModalVisible: false,
       authError: null,
@@ -446,26 +506,31 @@ export const useUserStore = create<UserState>((set, get) => ({
     return { success: true };
   },
 
-  // 7. User Registration
-  signUp: async (email: string, password: string, displayName: string) => {
+  // 7. User Registration (Guardian or NGO Primary Account)
+  signUp: async (email: string, password: string, metadata: string | SignUpPrimaryMetadata) => {
     set({ isAuthLoading: true, authError: null });
-    const { user, session, error } = await authService.signUp(email, password, displayName);
+    const { user, session, error } = await authService.signUp(email, password, metadata);
 
     if (error) {
       set({ isAuthLoading: false, authError: error.message });
       return { success: false, error: error.message };
     }
 
+    const holderName =
+      typeof metadata === 'string' ? metadata.trim() : metadata.account_holder_name.trim();
+
     if (session && user) {
-      const { data: profile } = await profilesService.ensureProfile(user.id, email, displayName);
+      const { data: profile } = await profilesService.ensureProfile(user.id, email, holderName);
+      const identity = deriveIdentity(profile, user);
       set({
         session,
         user,
         profile,
         isAuthenticated: true,
-        displayName: displayName || 'Patient',
-        patientName: displayName || 'Patient',
+        ...identity,
+        patientName: identity.displayName,
         email,
+        language: (typeof metadata !== 'string' && metadata.language) || profile?.language || get().language,
         isAuthLoading: false,
         isAuthModalVisible: false,
         authError: null,
@@ -477,7 +542,7 @@ export const useUserStore = create<UserState>((set, get) => ({
     set({ isAuthLoading: false });
     return {
       success: true,
-      message: 'Registration successful! Please check your email to verify your account.',
+      message: 'Primary Guardian/NGO account created! Please verify your email, then sign in to register the assisted person.',
     };
   },
 
@@ -491,6 +556,9 @@ export const useUserStore = create<UserState>((set, get) => ({
       profile: null,
       userPreferences: null,
       isAuthenticated: false,
+      accountType: 'guardian',
+      accountHolderName: '',
+      assistedPersonName: '',
       displayName: 'Guest Patient',
       patientName: 'Guest Patient',
       email: '',
@@ -526,10 +594,18 @@ export const useUserStore = create<UserState>((set, get) => ({
       return { success: false, error: error?.message || 'Failed to update profile' };
     }
 
+    if (updates.assisted_person_name || updates.display_name || updates.account_holder_name) {
+      await authService.updateUserMetadata({
+        ...(updates.assisted_person_name ? { assisted_person_name: updates.assisted_person_name } : {}),
+        ...(updates.account_holder_name ? { account_holder_name: updates.account_holder_name } : {}),
+      });
+    }
+
+    const identity = deriveIdentity(data, get().user);
     set({
       profile: data,
-      displayName: data.display_name,
-      patientName: data.display_name,
+      ...identity,
+      patientName: identity.displayName,
       email: data.email || get().email,
       avatarUrl: data.avatar_url,
       fontScale: data.font_size,

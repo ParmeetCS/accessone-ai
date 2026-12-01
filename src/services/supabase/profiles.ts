@@ -72,6 +72,7 @@ export const profilesService = {
 
   /**
    * Update user profile fields (font size, high contrast, sensory mode, TTS voice, etc.).
+   * Falls back cleanly if extended primary-guardian/NGO columns haven't been migrated yet.
    */
   async updateProfile(userId: string, updates: ProfileUpdate): Promise<{ data: Profile | null; error: Error | null }> {
     try {
@@ -84,6 +85,30 @@ export const profilesService = {
         .eq('id', userId)
         .select()
         .single();
+
+      if (error && /column .* does not exist|schema cache/i.test(error.message)) {
+        const {
+          account_type: _a,
+          account_holder_name: _b,
+          assisted_person_name: _c,
+          assisted_person_udid: _d,
+          ...legacyUpdates
+        } = updates;
+        if (Object.keys(legacyUpdates).length === 0) {
+          return this.getProfile(userId);
+        }
+        const retry = await supabase
+          .from('profiles')
+          .update({
+            ...legacyUpdates,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', userId)
+          .select()
+          .single();
+        if (retry.error) throw retry.error;
+        return { data: retry.data, error: null };
+      }
 
       if (error) throw error;
       return { data, error: null };

@@ -16,6 +16,7 @@ export type HearingSessionStatus = 'listening' | 'paused' | 'ended';
 export type ActivityType = 'vision' | 'hearing' | 'bridge' | 'safety' | 'settings' | 'auth';
 export type DeviceConnectionStatus = 'connected' | 'disconnected' | 'standby';
 export type DisabilityType = 'visual' | 'hearing' | 'speech' | 'deafblind' | 'locomotor' | 'cognitive';
+export type PrimaryAccountType = 'guardian' | 'ngo';
 
 export type GuardianRow = {
   id: string;
@@ -56,7 +57,7 @@ export type ConsentRecordRow = {
   terms_version: string;
   accepted: boolean;
   signer_name: string;
-  signer_role: 'self' | 'guardian';
+  signer_role: 'self' | 'guardian' | 'ngo';
   signature_svg: string;
   signed_at: string;
   device_info: Json;
@@ -78,6 +79,10 @@ export interface Database {
           language: string;
           tts_voice: string;
           speech_rate: number;
+          account_type?: PrimaryAccountType;
+          account_holder_name?: string | null;
+          assisted_person_name?: string | null;
+          assisted_person_udid?: string | null;
           disabilities?: DisabilityType[];
           disability_notes?: string | null;
           phone?: string | null;
@@ -98,6 +103,10 @@ export interface Database {
           language?: string;
           tts_voice?: string;
           speech_rate?: number;
+          account_type?: PrimaryAccountType;
+          account_holder_name?: string | null;
+          assisted_person_name?: string | null;
+          assisted_person_udid?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -112,6 +121,10 @@ export interface Database {
           language?: string;
           tts_voice?: string;
           speech_rate?: number;
+          account_type?: PrimaryAccountType;
+          account_holder_name?: string | null;
+          assisted_person_name?: string | null;
+          assisted_person_udid?: string | null;
           disabilities?: DisabilityType[];
           disability_notes?: string | null;
           phone?: string | null;
@@ -141,7 +154,7 @@ export interface Database {
           user_id: string;
           terms_version: string;
           signer_name: string;
-          signer_role: 'self' | 'guardian';
+          signer_role: 'self' | 'guardian' | 'ngo';
           signature_svg: string;
         };
         /** Consent records are append-only (no UPDATE policy in the database). */
