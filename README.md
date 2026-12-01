@@ -12,7 +12,7 @@
 
 **An all-in-one assistive mobile companion bridging vision, hearing, and sign-language communication barriers across English, Hindi (हिन्दी), and Punjabi (ਪੰਜਾਬੀ).**
 
-[Core Modules](#-core-assistive-modules) • [Multilingual Support](#-multilingual-support-en--hi--pa) • [Architecture](#%EF%B8%8F-system-architecture) • [Running on Expo Go](#-installation--running-instructions) • [API Endpoints](#-api-endpoints)
+[Core Modules](#-core-assistive-modules) • [Guardian & NGO Auth](#-guardian--ngo-primary-authentication) • [Multilingual Support](#-multilingual-support-en--hi--pa) • [Architecture](#%EF%B8%8F-system-architecture) • [Running & APK Build](#-installation--running-instructions) • [API Endpoints](#-api-endpoints)
 
 </div>
 
@@ -20,13 +20,27 @@
 
 ## 📖 Project Overview
 
-**AccessOne AI** empowers blind/low-vision, deaf/hard-of-hearing, and non-verbal users with real-time sensory and communication tools in one Expo Go mobile app backed by FastAPI, YOLOv8, MediaPipe, and Gemini Vision/Audio AI.
+**AccessOne AI** empowers blind/low-vision, deaf/hard-of-hearing, and non-verbal users with real-time sensory and communication tools in one mobile app backed by FastAPI, YOLOv8, MediaPipe, and Gemini Vision/Audio AI.
 
-After sign-in and disability-tailored onboarding (including guardian & optional NGO verification), the bottom navigation adapts dynamically to expose the modules relevant to the user:
-1. **Vision AI (`VisionScreen`):** Document & prescription OCR, real-time Gemini scene description, YOLOv8 object identification, and continuous **Walking Mode** obstacle guidance.
+Because blind or severely disabled users should not face email/password barriers before receiving assistance, **the primary account belongs to a Guardian or an NGO**. After the Guardian or NGO signs in and registers the assisted person's profile and disabilities, the bottom navigation adapts dynamically to expose only the relevant modules:
+1. **Vision AI (`VisionScreen`):** Document & prescription OCR (on-device ML Kit + Gemini Vision fallback), real-time Gemini scene description, YOLOv8 object identification, and continuous **Walking Mode** obstacle guidance.
 2. **Hearing Captions (`HearingScreen`):** Live voice-activity-segmented (VAD) speech captions paired with a **360° Spatial Sound Radar** detecting 8 real environmental sound categories.
 3. **Sign Bridge (`BridgeScreen`):** Three-way Sign Kit communication — **Voice → Sign**, **Sign → Voice**, and **Text → Sign** powered by a 3D Y-Bot GLB Indian Sign Language (ISL) avatar and MediaPipe hand recognizer.
-4. **Accessibility & Settings (`ProfileScreen`):** Global language selector (English / हिन्दी / ਪੰਜਾਬੀ), dynamic font scaling (`A-` / `Std` / `A+`), High-Contrast mode, TTS voice/rate calibration, and haptic controls.
+4. **Accessibility & Settings (`ProfileScreen`):** Primary Guardian/NGO owner card, editable Assisted Person & Disability profile, global language selector (English / हिन्दी / ਪੰਜਾਬੀ), dynamic font scaling (`A-` / `Std` / `A+`), High-Contrast mode, TTS voice/rate calibration, and haptic controls.
+
+---
+
+## 🛡️ Guardian / NGO Primary Authentication
+
+1. **Primary Account Creation (`AuthScreen`):**
+   - **Guardian / Caregiver** registers with full name, relationship (`Parent`, `Spouse`, `Sibling`, `Child`, `Caregiver`, `Other`), phone number, email, and password — **or**
+   - **NGO / Organization** registers with NGO name, coordinator name, optional registration number, phone, official email, and password.
+2. **4-Step Onboarding (`OnboardingScreen`):**
+   - **Step 1 — Guardian / NGO:** Confirms primary owner contact details; NGOs (and NGO-affiliated guardians) verify their office with live GPS capture.
+   - **Step 2 — Assisted Person:** Captures the disabled person's full name, preferred app language, optional phone, date of birth, and UDID / disability card number.
+   - **Step 3 — Disability Needs:** Selects all applicable disabilities (`visual`, `hearing`, `speech`, `deafblind`, `locomotor`, `cognitive`) and accessibility notes.
+   - **Step 4 — Terms & Sign:** Captures guardian / NGO consent and digital signature stored in Supabase.
+3. **Daily Usage:** The home greeting and active assistive tabs adapt personally for the assisted person while clearly displaying the managing Guardian or NGO in Settings and the top bar.
 
 ---
 
@@ -107,6 +121,10 @@ flowchart TD
 accessone-ai/
 ├── App.tsx                             # Root auth/onboarding gate, splash logo & provider tree
 ├── app.json                            # Expo SDK 58 config, permissions, icons & splash assets
+├── eas.json                            # EAS Build profiles (preview local LAN & production APK)
+├── Dockerfile                          # Cloud backend container (Python 3.12, FFmpeg, CPU PyTorch)
+├── render.yaml                         # Render deployment blueprint (health check: /health)
+├── requirements.txt                    # Python dependencies for cloud/local backend
 ├── assets/                             # Updated AccessOne logo, icon, adaptive-icon, splash & ybot.glb
 ├── backend/
 │   ├── main.py                         # FastAPI server: Vision, Walking, Hearing ASR/Radar, Sign Bridge
@@ -121,18 +139,18 @@ accessone-ai/
 │   ├── i18n/translations.ts            # English, Hindi (हिन्दी), and Punjabi (ਪੰਜਾਬੀ) localization
 │   ├── components/
 │   │   ├── AppLogo.tsx                 # Reusable AccessOne brand logo image
-│   │   ├── PersistentHeader.tsx        # Top bar with logo, localized greeting, A-/Std/A+ & Contrast
+│   │   ├── PersistentHeader.tsx        # Top bar with assisted user greeting, owner tag, A-/Std/A+ & Contrast
 │   │   ├── SoundRadar.tsx              # 360° directional environmental alert radar
 │   │   ├── vision/WalkingGuide.tsx     # Continuous multilingual walking safety guide
 │   │   ├── signkit/SignKitPanel.tsx    # Voice->Sign, Text->Sign, Sign->Voice workspace
-│   │   └── onboarding/                 # Disability profile card & digital signature pad
+│   │   └── onboarding/                 # Assisted user / Disability profile card & signature pad
 │   ├── navigation/                     # RootNavigator & FloatingTabBar
 │   ├── screens/                        # Home, Vision, Hearing, Bridge, Profile, Auth, Onboarding
-│   ├── services/                       # API client, VAD speechRecognitionService, phraseListener, Supabase
+│   ├── services/                       # API client, on-device OCR, speech/phrase listeners, Supabase
 │   ├── signkit/                        # 3D avatar web bundle, English/Hindi/Punjabi gloss engines
 │   ├── store/                          # userStore, visionStore, hearingStore, bridgeStore, signKitStore
 │   └── theme/                          # Light / High-Contrast palettes & scaled typography
-└── supabase/migrations/                # Supabase schema & onboarding RPC migrations
+└── supabase/migrations/                # Foundation, auth trigger, onboarding & guardian/NGO primary SQL
 ```
 
 ---
@@ -168,7 +186,14 @@ pip install fastapi uvicorn pillow numpy opencv-python-headless scipy mediapipe 
 ```
 Verify backend health at `http://localhost:8000/health` (`supportedLanguages` includes `en-US`, `hi-IN`, `pa-IN`).
 
-### 3. Start Expo Go Metro Bundler
+### 3. Supabase Database Migrations
+Run the SQL migrations inside `supabase/migrations/` in order in your Supabase **SQL Editor**:
+1. `20261114000000_accessone_foundation.sql`
+2. `20261114000001_fix_auth_trigger.sql`
+3. `20261127000000_disability_onboarding.sql`
+4. `20261201000000_guardian_ngo_primary.sql` *(Guardian / NGO primary account ownership & assisted person profile)*
+
+### 4. Start Expo Go Metro Bundler
 In a second terminal:
 ```bash
 npm install
@@ -176,6 +201,13 @@ npx tsc --noEmit
 npx expo start --clear
 ```
 Open **Expo Go** on your phone and scan the QR code to launch AccessOne AI.
+
+### 5. Building Standalone Android APK & Cloud Backend
+- **Cloud Backend (Render / Docker):** Deploy the repo using `Dockerfile` / `render.yaml` with `GEMINI_API_KEY` set in Render environment variables.
+- **Standalone APK (EAS Build):** Point `eas.json` (`build.production.env.EXPO_PUBLIC_API_URL`) to your live backend URL (`https://<your-backend>/api/v1`) and run:
+```bash
+npx eas-cli build -p android --profile production --non-interactive --no-wait
+```
 
 ---
 
