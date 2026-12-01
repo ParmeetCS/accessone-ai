@@ -39,6 +39,7 @@ import { useVisionStore, VisionMode } from '../store/visionStore';
 import { WalkingGuide } from '../components/vision/WalkingGuide';
 import { useUserStore } from '../store/userStore';
 import { useT } from '../i18n/translations';
+import { api } from '../services/api';
 
 export const VisionScreen: React.FC = () => {
   const { colors, scaleFont } = useAppTheme();
@@ -76,12 +77,16 @@ export const VisionScreen: React.FC = () => {
   const toggleHighContrast = useUserStore((s) => s.toggleHighContrast);
   const isHighContrast = useUserStore((s) => s.isHighContrast);
 
-  // Permission Request on Mount
+  // Permission Request & Backend Warmup on Mount / Focus
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain) {
       requestPermission();
     }
   }, []);
+
+  useEffect(() => {
+    if (isFocused) api.warmUp();
+  }, [isFocused]);
 
   // Capture size: ~1080p is plenty for OCR and much faster to capture and upload
   // than full-resolution photos (the backend upright-rotates via EXIF).

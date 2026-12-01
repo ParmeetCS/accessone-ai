@@ -20,6 +20,47 @@ export const API_BASE_URL =
     ? envUrl
     : `http://${devHost || 'localhost'}:8000/api/v1`;
 
+const HEALTH_URL = `${API_BASE_URL.replace('/api/v1', '')}/health`;
+
+let lastWarmOkAt = 0;
+let warmPromise: Promise<boolean> | null = null;
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Wakes a sleeping cloud backend (e.g. Render free tier cold start takes ~25-40s).
+ * Coalesces concurrent calls and caches a successful wake for 90 seconds.
+ */
+async function warmUpBackend(force = false): Promise<boolean> {
+  if (!force && Date.now() - lastWarmOkAt < 90_000) return true;
+  if (warmPromise) return warmPromise;
+
+  warmPromise = (async () => {
+    try {
+      const res = await fetchWithTimeout(HEALTH_URL, { method: 'GET' }, 45_000);
+      if (res.ok) {
+        lastWarmOkAt = Date.now();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      warmPromise = null;
+    }
+  })();
+
+  return warmPromise;
+}
+
 export interface VisionApiResponse {
   success: boolean;
   mode: string;
@@ -105,10 +146,13 @@ export interface VoiceSynthesisRequest {
 }
 
 export const api = {
+  warmUp: warmUpBackend,
+
   healthCheck: async (): Promise<{ status: string; version: string; neuralEngine: string }> => {
     try {
-      const res = await fetch(`${API_BASE_URL.replace('/api/v1', '')}/health`);
+      const res = await fetchWithTimeout(HEALTH_URL, { method: 'GET' }, 20_000);
       if (res.ok) {
+        lastWarmOkAt = Date.now();
         return await res.json();
       }
       return { status: 'offline', version: '4.2.0', neuralEngine: 'On-Device CoreML/NNAPI' };
@@ -121,7 +165,7 @@ export const api = {
     /**
      * POST /api/v1/vision
      * Sends captured or uploaded image to backend for OCR, Scene Description, or Object Identification.
-     * Routes internally: ocr→Windows WinRT, describe→Gemini 1.5 Flash, objects→YOLO.
+     * Routes internally: ocr→Gemini/WinRT OCR, describe→Gemini Vision, objects→YOLO.
      */
     analyze: async (payload: {
       image: string;
@@ -130,29 +174,28 @@ export const api = {
     }): Promise<VisionApiResponse> => {
       const startTime = Date.now();
       try {
-        const controller = new AbortController();
-        // OCR can be slow on complex documents; Gemini is fast (~2-5s)
-        const timeoutMs = payload.mode === 'ocr' || payload.mode === 'barcode' ? 30000 : 20000;
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        const timeoutMs = payload.mode === 'ocr' || payload.mode === 'barcode' ? 35_000 : 28_000;
 
-        const res = await fetch(`${API_BASE_URL}/vision`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            image: payload.image,
-            mode: payload.mode,
-            language: payload.language || 'en-US',
-          }),
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/vision`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              image: payload.image,
+              mode: payload.mode,
+              language: payload.language || 'en-US',
+            }),
+          },
+          timeoutMs
+        );
 
         if (!res.ok) {
           const errBody = await res.text();
           throw new Error(`Server status ${res.status}: ${errBody}`);
         }
 
+        lastWarmOkAt = Date.now();
         const data: VisionApiResponse = await res.json();
         return data;
       } catch (error: any) {
@@ -163,14 +206,14 @@ export const api = {
           success: false,
           mode: payload.mode,
           result_text: isTimeout
-            ? `Analysis timed out. The image may be too complex or the backend is busy. Try again or use a clearer photo.`
+            ? `Analysis timed out. The backend may have been waking up or the image is complex. Please try again.`
             : `Vision service unreachable (${error.message}). Ensure the backend is running at ${API_BASE_URL}.`,
           confidence: 0,
           processing_ms: duration,
           title: isTimeout ? 'Analysis Timed Out' : 'Vision Service Unavailable',
           category: 'Network / Offline Mode',
           warning_text: isTimeout
-            ? 'OCR timed out. Try a photo with less text or better lighting.'
+            ? 'Analysis timed out. Please try again in a moment.'
             : 'Unable to connect to the AI vision backend. Verify network connection and backend status.',
           distance: 'Not Available',
           lux: 400,
@@ -183,28 +226,28 @@ export const api = {
      * Walking mode: one short clear/caution/stop instruction per frame. Null when unreachable.
      */
     walk: async (image: string, language?: string): Promise<WalkGuidance | null> => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
       try {
-        const res = await fetch(`${API_BASE_URL}/vision/walk`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image, language: language || 'en-US' }),
-          signal: controller.signal,
-        });
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/vision/walk`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image, language: language || 'en-US' }),
+          },
+          16_000
+        );
         if (!res.ok) return null;
+        lastWarmOkAt = Date.now();
         return (await res.json()) as WalkGuidance;
       } catch {
         return null;
-      } finally {
-        clearTimeout(timeoutId);
       }
     },
 
     /**
      * POST /api/v1/vision/describe
      * Dedicated endpoint: AI-powered scene description for visually impaired users.
-     * Uses Gemini 1.5 Flash multimodal (if GEMINI_API_KEY set on backend), YOLO fallback.
+     * Uses Gemini multimodal (if GEMINI_API_KEY set on backend).
      */
     describe: async (payload: {
       image: string;
@@ -212,28 +255,25 @@ export const api = {
     }): Promise<VisionApiResponse> => {
       const startTime = Date.now();
       try {
-        const controller = new AbortController();
-        // Short descriptions return in ~1-3 s; give headroom for slow networks.
-        const timeoutId = setTimeout(() => controller.abort(), 20000);
-
-        const res = await fetch(`${API_BASE_URL}/vision/describe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image: payload.image, language: payload.language || 'en-US' }),
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/vision/describe`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: payload.image, language: payload.language || 'en-US' }),
+          },
+          28_000
+        );
 
         if (!res.ok) {
           // Fall back to main /vision endpoint with mode=describe
           return api.vision.analyze({ image: payload.image, mode: 'describe', language: payload.language });
         }
 
-        return await res.json() as VisionApiResponse;
+        lastWarmOkAt = Date.now();
+        return (await res.json()) as VisionApiResponse;
       } catch (error: any) {
         if (error?.name === 'AbortError') {
-          // Don't double the wait by retrying a request that already timed out.
           return {
             success: false,
             mode: 'describe',
@@ -244,7 +284,6 @@ export const api = {
             category: 'Network / Offline Mode',
           };
         }
-        // Fall back to main endpoint on other errors
         return api.vision.analyze({ image: payload.image, mode: 'describe', language: payload.language });
       }
     },
@@ -265,31 +304,30 @@ export const api = {
     }): Promise<HearingTranscribeResponse> => {
       const startTime = Date.now();
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout for audio transcription
-
-        const res = await fetch(`${API_BASE_URL}/hearing/transcribe`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/hearing/transcribe`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              audio: payload.audio,
+              format: payload.format || 'm4a',
+              language: payload.language || 'en-US',
+              session_id: payload.sessionId,
+              is_final: payload.isFinal !== undefined ? payload.isFinal : true,
+            }),
           },
-          body: JSON.stringify({
-            audio: payload.audio,
-            format: payload.format || 'm4a',
-            language: payload.language || 'en-US',
-            session_id: payload.sessionId,
-            is_final: payload.isFinal !== undefined ? payload.isFinal : true,
-          }),
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
+          35_000
+        );
 
         if (!res.ok) {
           const errBody = await res.text();
           throw new Error(`Server status ${res.status}: ${errBody}`);
         }
 
+        lastWarmOkAt = Date.now();
         const data: HearingTranscribeResponse = await res.json();
         return data;
       } catch (error: any) {
@@ -322,38 +360,58 @@ export const api = {
     /**
      * POST /api/v1/bridge/voice-to-sign
      * One spoken phrase -> transcript + ISL gloss in a single round trip.
+     * Retries once on transient 5xx/network errors (e.g. cloud wake-up).
      */
     voiceToSign: async (payload: { audio: string; format?: string; language?: string; aiGloss: boolean }): Promise<VoiceToSignResponse> => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      try {
-        const res = await fetch(`${API_BASE_URL}/bridge/voice-to-sign`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            audio: payload.audio,
-            format: payload.format || 'm4a',
-            language: payload.language || 'en-US',
-            ai_gloss: payload.aiGloss,
-          }),
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`Server returned status ${res.status}`);
-        return await res.json();
-      } catch (err: any) {
-        return {
-          success: false,
-          status: 'error',
-          transcript: '',
-          tokens: null,
-          gloss_mode: null,
-          message: err?.name === 'AbortError'
-            ? 'Speech service timed out.'
-            : `Speech service unreachable at ${API_BASE_URL} (${err?.message || 'network error'}).`,
-        };
-      } finally {
-        clearTimeout(timeoutId);
+      const body = JSON.stringify({
+        audio: payload.audio,
+        format: payload.format || 'm4a',
+        language: payload.language || 'en-US',
+        ai_gloss: payload.aiGloss,
+      });
+
+      let lastErr: any = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetchWithTimeout(
+            `${API_BASE_URL}/bridge/voice-to-sign`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body,
+            },
+            35_000
+          );
+          if (res.ok) {
+            lastWarmOkAt = Date.now();
+            return await res.json();
+          }
+          if (res.status >= 500 && attempt === 0) {
+            await warmUpBackend(true);
+            continue;
+          }
+          throw new Error(`Server returned status ${res.status}`);
+        } catch (err: any) {
+          lastErr = err;
+          if (attempt === 0 && err?.name !== 'AbortError') {
+            await new Promise((r) => setTimeout(r, 800));
+            continue;
+          }
+          break;
+        }
       }
+
+      return {
+        success: false,
+        status: 'error',
+        transcript: '',
+        tokens: null,
+        gloss_mode: null,
+        message:
+          lastErr?.name === 'AbortError'
+            ? 'Speech service timed out. Please speak again.'
+            : `Speech service temporarily unreachable (${lastErr?.message || 'network error'}).`,
+      };
     },
 
     /**
@@ -362,16 +420,18 @@ export const api = {
      * (letters A–Z, numbers 0–9). Translation to gloss lives in src/signkit/translator.ts.
      */
     signToText: async (payload: { image: string; mode?: 'auto' | 'letters' | 'numbers' }): Promise<SignKitRecognition> => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
-        const res = await fetch(`${API_BASE_URL}/bridge/sign-to-text`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image: payload.image, mode: payload.mode || 'auto' }),
-          signal: controller.signal,
-        });
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/bridge/sign-to-text`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: payload.image, mode: payload.mode || 'auto' }),
+          },
+          20_000
+        );
         if (!res.ok) throw new Error(`Server returned status ${res.status}`);
+        lastWarmOkAt = Date.now();
         return await res.json();
       } catch (err: any) {
         return {
@@ -381,10 +441,8 @@ export const api = {
           confidence: 0,
           hands: 0,
           landmarks: [],
-          message: `Sign recognition server unreachable at ${API_BASE_URL} (${err?.message || 'network error'}).`,
+          message: `Sign recognition server unreachable (${err?.message || 'network error'}).`,
         };
-      } finally {
-        clearTimeout(timeoutId);
       }
     },
 

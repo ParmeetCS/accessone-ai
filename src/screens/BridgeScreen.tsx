@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { useBridgeStore, BridgeMode } from '../store/bridgeStore';
 import { SignKitPanel } from '../components/signkit/SignKitPanel';
 import { useT, TranslationKey } from '../i18n/translations';
+import { api } from '../services/api';
 
 const MODE_TABS: Array<{ id: BridgeMode; titleKey: TranslationKey; subtitleKey: TranslationKey }> = [
   { id: 'voice-to-sign', titleKey: 'bridgeVoiceToSign', subtitleKey: 'homeToolBridgeSub' },
@@ -24,6 +25,10 @@ export const BridgeScreen: React.FC = () => {
   const { t } = useT();
   const bridgeMode = useBridgeStore((s) => s.bridgeMode);
   const setBridgeMode = useBridgeStore((s) => s.setBridgeMode);
+
+  useEffect(() => {
+    api.warmUp();
+  }, []);
 
   return (
     <KeyboardAvoidingView

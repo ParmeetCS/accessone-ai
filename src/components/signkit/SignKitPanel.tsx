@@ -14,6 +14,7 @@ import { SignKitAvatar, AvatarVariant } from './SignKitAvatar';
 import { useSignKitStore, RecognitionMode } from '../../store/signKitStore';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useT, getSamplePhrases } from '../../i18n/translations';
+import { api } from '../../services/api';
 
 export type SignKitMode = 'voice-to-sign' | 'text-to-sign' | 'sign-to-voice';
 
@@ -422,10 +423,8 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
     } catch {}
   }, []);
 
-  // Pipelined capture loop: the next photo is taken while the previous frame is
-  // still being recognised (at most two frames in flight).
+  // Sequential capture loop (1 frame in flight at a time) so cloud CPU & uplink stay responsive.
   const loop = useCallback(async () => {
-    const inFlight: Promise<void>[] = [];
     while (runningRef.current) {
       try {
         const photo = await cameraRef.current?.takePictureAsync({
@@ -436,20 +435,17 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
         });
         if (!runningRef.current) break;
         if (photo?.base64) {
-          const job = recognizeFrame(photo.base64).finally(() => {
-            inFlight.splice(inFlight.indexOf(job), 1);
-          });
-          inFlight.push(job);
-          if (inFlight.length >= 2) await Promise.race(inFlight);
+          await recognizeFrame(photo.base64);
         }
       } catch (e: any) {
         console.warn('[SignKit] frame capture failed:', e?.message || e);
         await new Promise((r) => setTimeout(r, 400));
       }
+      if (runningRef.current) await new Promise((r) => setTimeout(r, 120));
     }
   }, [recognizeFrame]);
 
-  const toggleRunning = () => {
+  const toggleRunning = async () => {
     if (running) {
       runningRef.current = false;
       setRunning(false);
@@ -457,7 +453,8 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
       resetRecognition();
       runningRef.current = true;
       setRunning(true);
-      loop();
+      await api.warmUp();
+      if (runningRef.current) loop();
     }
   };
 

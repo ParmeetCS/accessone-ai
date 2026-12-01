@@ -96,6 +96,7 @@ let frameCounter = 0;
 let lastAppliedFrame = 0;
 let inFlightFrames = 0;
 let frameTimes: number[] = [];
+let signNetFailStreak = 0;
 
 export const useSignKitStore = create<SignKitState>((set, get) => {
   /** Plays finished phrases strictly in the order they were spoken. */
@@ -265,6 +266,8 @@ export const useSignKitStore = create<SignKitState>((set, get) => {
       } catch {}
       // Free the microphone if Hearing or the Bridge chat was using it.
       if (speechRecognitionService.getState() !== 'idle') await speechRecognitionService.cleanup();
+      // Pre-warm cloud backend immediately while the user begins speaking.
+      api.warmUp();
       nextSeqToApply = 1;
       readyResults.clear();
       set({ error: null, livePhrases: [], isListening: true, livePhase: 'listening' });
@@ -306,6 +309,7 @@ export const useSignKitStore = create<SignKitState>((set, get) => {
       history = [];
       lastCommitted = null;
       frameTimes = [];
+      signNetFailStreak = 0;
       set({ lastRecognition: null, recognizerMessage: null, holdProgress: 0, framesPerSecond: 0 });
     },
 
@@ -320,6 +324,15 @@ export const useSignKitStore = create<SignKitState>((set, get) => {
         return; // an older frame finished after a newer one
       }
       lastAppliedFrame = id;
+      if (res.status === 'network_error') {
+        signNetFailStreak += 1;
+        set({
+          isRecognizing: inFlightFrames > 0,
+          ...(signNetFailStreak >= 2 ? { lastRecognition: res, recognizerMessage: res.message || null } : {}),
+        });
+        return;
+      }
+      signNetFailStreak = 0;
       const now = Date.now();
       frameTimes = [...frameTimes.filter((t) => now - t < 3000), now];
       const label = res.status === 'recognized' && res.confidence >= MIN_CONFIDENCE ? res.label : null;

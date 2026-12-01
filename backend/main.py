@@ -8,6 +8,7 @@ import time
 import tempfile
 import uuid
 import socket
+import threading
 import urllib.request
 import urllib.error
 from typing import Optional, List, Dict, Any, Literal
@@ -70,22 +71,25 @@ app.add_middleware(
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB limit
 WIN_OCR_SCRIPT = Path(__file__).parent / "win_ocr.ps1"
 
-# Cache YOLO model instance for object detection
+# Cache YOLO model instance for object detection (thread-safe so concurrent startup/requests never double-load)
 _yolo_model = None
+_yolo_lock = threading.Lock()
 
 _YOLO_WEIGHTS = Path(__file__).resolve().parent.parent / "yolov8n.pt"
 
 def get_yolo():
     global _yolo_model
     if _yolo_model is None:
-        try:
-            from ultralytics import YOLO
-            # Lightweight nano model (resolve relative to repo root so CWD doesn't matter)
-            weights = str(_YOLO_WEIGHTS) if _YOLO_WEIGHTS.exists() else "yolov8n.pt"
-            _yolo_model = YOLO(weights)
-        except Exception as e:
-            print(f"[YOLO] Warning: could not load YOLO: {e}")
-            _yolo_model = False
+        with _yolo_lock:
+            if _yolo_model is None:
+                try:
+                    from ultralytics import YOLO
+                    # Lightweight nano model (resolve relative to repo root so CWD doesn't matter)
+                    weights = str(_YOLO_WEIGHTS) if _YOLO_WEIGHTS.exists() else "yolov8n.pt"
+                    _yolo_model = YOLO(weights)
+                except Exception as e:
+                    print(f"[YOLO] Warning: could not load YOLO: {e}")
+                    _yolo_model = False
     return _yolo_model if _yolo_model is not False else None
 
 # Request / Response Schemas

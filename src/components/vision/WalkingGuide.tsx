@@ -47,6 +47,7 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
   const clearStreak = useRef(0);
   const newestApplied = useRef(0);
   const frameId = useRef(0);
+  const consecutiveFailures = useRef(0);
 
   const say = useCallback((text: string, level: Level, interrupt: boolean) => {
     const rate = Math.min(1.4, Math.max(1.0, (useUserStore.getState().speechRate || 1) * 1.1));
@@ -128,10 +129,16 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
       if (!runningRef.current || id < newestApplied.current) return; // stale frame
       newestApplied.current = id;
       if (!res) {
-        setOffline(true);
-        if (Date.now() - lastSpoken.current.at > 6000) say('Guidance connection lost. Please stop and wait.', 'caution', false);
+        consecutiveFailures.current += 1;
+        if (consecutiveFailures.current >= 2) {
+          setOffline(true);
+          if (Date.now() - lastSpoken.current.at > 6000) {
+            say('Guidance connection lost. Please stop and wait.', 'caution', false);
+          }
+        }
         return;
       }
+      consecutiveFailures.current = 0;
       setOffline(false);
       setLatency(Date.now() - started);
       setGuidance(res);
@@ -140,9 +147,8 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
     [applyGuidance, say],
   );
 
-  // Back-to-back capture: up to two frames in flight so guidance never goes stale.
+  // Sequential frame loop (1 in flight at a time) so cloud CPU isn't saturated.
   const loop = useCallback(async () => {
-    const inFlight: Promise<void>[] = [];
     while (runningRef.current) {
       try {
         const photo = (await cameraRef.current?.takePictureAsync({
@@ -153,24 +159,23 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
         })) as { base64?: string } | undefined;
         if (!runningRef.current) break;
         if (photo?.base64) {
-          const job = analyse(photo.base64).finally(() => {
-            inFlight.splice(inFlight.indexOf(job), 1);
-          });
-          inFlight.push(job);
-          if (inFlight.length >= 2) await Promise.race(inFlight);
+          await analyse(photo.base64);
         }
       } catch {
         await new Promise((r) => setTimeout(r, 300));
       }
+      if (runningRef.current) await new Promise((r) => setTimeout(r, 150));
     }
   }, [analyse]);
 
   const start = useCallback(async () => {
     runningRef.current = true;
     setWalking(true);
+    setOffline(false);
     setGuidance(null);
     lastLevel.current = 'clear';
     clearStreak.current = 0;
+    consecutiveFailures.current = 0;
     newestApplied.current = frameId.current;
     try {
       await activateKeepAwakeAsync(KEEP_AWAKE_TAG);
@@ -179,7 +184,8 @@ export const WalkingGuide: React.FC<{ active: boolean }> = ({ active }) => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {}
     say('Walking mode on. Hold the phone at chest height, camera facing forward.', 'caution', true);
-    loop();
+    await api.warmUp();
+    if (runningRef.current) loop();
   }, [loop, say]);
 
   const stop = useCallback(

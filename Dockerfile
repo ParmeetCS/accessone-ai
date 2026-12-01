@@ -4,10 +4,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# Runtime libraries required by OpenCV, MediaPipe, and audio processing
+# Runtime libraries required by OpenCV, MediaPipe (EGL/GLES), and audio processing
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     libgl1 \
+    libegl1 \
+    libgles2 \
     libgomp1 \
     ffmpeg \
     && rm -rf /var/lib/apt/lists/*

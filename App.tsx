@@ -12,6 +12,7 @@ import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { useUserStore } from './src/store/userStore';
 import { AppLogo } from './src/components/AppLogo';
 import { useT } from './src/i18n/translations';
+import { api } from './src/services/api';
 
 enableScreens(true);
 
@@ -43,6 +44,12 @@ const AppContent: React.FC = () => {
 
   useEffect(() => {
     initializeAuth();
+    // Pre-warm the cloud backend and keep it awake while the app is open.
+    api.warmUp();
+    const keepAlive = setInterval(() => {
+      api.warmUp(true);
+    }, 4 * 60 * 1000);
+    return () => clearInterval(keepAlive);
   }, [initializeAuth]);
 
   let content: React.ReactNode;
